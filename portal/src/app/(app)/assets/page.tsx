@@ -1,3 +1,5 @@
+import { ModuleHeader } from "@/components/ModuleHeader";
+import { getModule } from "@/lib/modules/registry";
 import { can } from "@/lib/auth/authorize";
 import { getServices } from "@/lib/server/context";
 import { requireModulePage } from "@/lib/server/session";
@@ -8,7 +10,7 @@ export default async function AssetsPage() {
   const assets = await getServices().assets.listAssets(session.user);
   return (
     <>
-      <h1>Asset Register</h1>
+      <ModuleHeader name={getModule("assets").name} />
       <div className="card table-wrap">
         <table>
           <thead>

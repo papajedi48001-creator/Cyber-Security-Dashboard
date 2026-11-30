@@ -1,3 +1,5 @@
+import { ModuleHeader } from "@/components/ModuleHeader";
+import { getModule } from "@/lib/modules/registry";
 import { formatBangkok } from "@/lib/format";
 import { prisma } from "@/lib/db/client";
 import { getServices } from "@/lib/server/context";
@@ -13,7 +15,7 @@ export default async function SourcesPage() {
   const overview = await getSourceOverview(prisma, session.user, config.wazuh.pollIntervalSeconds);
   return (
     <>
-      <h1>สุขภาพแหล่ง Log</h1>
+      <ModuleHeader name={getModule("log-sources").name} />
       <div className="card">
         <strong>การดึงข้อมูลจาก Wazuh: </strong>
         <span className={overview.connector.status === "fresh" ? "state-ok" : "state-bad"}>{overview.connector.reason}</span>

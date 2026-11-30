@@ -1,10 +1,12 @@
+import { ModuleHeader } from "@/components/ModuleHeader";
+import { getModule } from "@/lib/modules/registry";
 import { requireModulePage } from "@/lib/server/session";
 
 export default async function ReplicaPage() {
   await requireModulePage("db-replica");
   return (
     <>
-      <h1>MariaDB Replica</h1>
+      <ModuleHeader name={getModule("db-replica").name} />
       <div className="card">
         <p>
           <span className="pill off">รอข้อมูล</span>

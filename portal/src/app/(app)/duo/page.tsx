@@ -1,3 +1,5 @@
+import { ModuleHeader } from "@/components/ModuleHeader";
+import { getModule } from "@/lib/modules/registry";
 import { can } from "@/lib/auth/authorize";
 import { formatBangkok } from "@/lib/format";
 import { getServices } from "@/lib/server/context";
@@ -18,7 +20,7 @@ export default async function DuoPage({ searchParams }: { searchParams: Promise<
 
   return (
     <>
-      <h1>Duo (ตรวจด้วยมือ)</h1>
+      <ModuleHeader name={getModule("duo").name} />
       <p className="card state-warn" role="note">
         Portal ยังไม่เชื่อมต่อ Duo Admin API ข้อมูลในหน้านี้มาจากการที่เจ้าหน้าที่เข้าไปตรวจใน Duo Admin Panel เอง ไม่ใช่การเฝ้าระวังแบบ real-time
       </p>

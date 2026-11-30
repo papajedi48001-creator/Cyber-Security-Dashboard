@@ -1,3 +1,5 @@
+import { ModuleHeader } from "@/components/ModuleHeader";
+import { getModule } from "@/lib/modules/registry";
 import Link from "next/link";
 import { can } from "@/lib/auth/authorize";
 import { formatBangkok } from "@/lib/format";
@@ -29,7 +31,7 @@ export default async function IncidentsPage({ searchParams }: { searchParams: Pr
   const writable = can(session.user, "incident.write");
   return (
     <>
-      <h1>Incident</h1>
+      <ModuleHeader name={getModule("incidents").name} />
       <p className="lead">Security Incident ที่ต้องมีผู้รับผิดชอบ และ Security Event จาก Wazuh ที่รอคัดกรอง</p>
       {params.error && <p className="error" role="alert">{params.error}</p>}
       {notifier.channelsConfigured.length === 0 && (

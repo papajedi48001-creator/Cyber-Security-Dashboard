@@ -1,3 +1,5 @@
+import { ModuleHeader } from "@/components/ModuleHeader";
+import { getModule } from "@/lib/modules/registry";
 import { formatBangkok } from "@/lib/format";
 import { getServices } from "@/lib/server/context";
 import { requireModulePage } from "@/lib/server/session";
@@ -27,7 +29,7 @@ export default async function WafPage() {
 
   return (
     <>
-      <h1>Cloudflare WAF (ข้อมูลสุ่มตัวอย่าง)</h1>
+      <ModuleHeader name={getModule("cloud-waf").name} />
       <p className="card state-warn" role="note">
         Cloudflare แผน Free ให้ข้อมูลเหตุการณ์แบบสุ่มตัวอย่าง (sampled) ใช้ดูแนวโน้มและคัดแยกความผิดปกติเท่านั้น ไม่ใช่บันทึกคำขอเว็บครบทุกครั้ง
         และไม่ใช้เป็นหลักฐานว่าไม่มีการโจมตี

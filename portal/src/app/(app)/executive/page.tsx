@@ -1,3 +1,5 @@
+import { ModuleHeader } from "@/components/ModuleHeader";
+import { getModule } from "@/lib/modules/registry";
 import { prisma } from "@/lib/db/client";
 import { formatBangkok } from "@/lib/format";
 import { getExecutiveSummary } from "@/lib/reporting/executive-summary";
@@ -16,7 +18,7 @@ export default async function ExecutivePage() {
 
   return (
     <>
-      <h1>รายงานผู้บริหาร</h1>
+      <ModuleHeader name={getModule("executive").name} />
       <p className="lead">
         ตั้งแต่ {formatBangkok(s.period.start)} ถึง {formatBangkok(s.period.end)}
       </p>

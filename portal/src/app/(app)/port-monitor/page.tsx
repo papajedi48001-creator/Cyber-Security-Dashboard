@@ -1,3 +1,5 @@
+import { ModuleHeader } from "@/components/ModuleHeader";
+import { getModule } from "@/lib/modules/registry";
 import { can } from "@/lib/auth/authorize";
 import { formatBangkok } from "@/lib/format";
 import { MAX_EXCEPTION_DAYS, type PortClassification } from "@/lib/port-monitor/policy";
@@ -22,7 +24,7 @@ export default async function PortMonitorPage({ searchParams }: { searchParams: 
 
   return (
     <>
-      <h1>พอร์ตเปิดสู่ภายนอกและการเชื่อมต่อออกที่ห้าม</h1>
+      <ModuleHeader name={getModule("port-exposure").name} />
       {error && <p className="error" role="alert">{error}</p>}
       {notice && <p className="state-ok" role="status">{notice}</p>}
       <div className="card">

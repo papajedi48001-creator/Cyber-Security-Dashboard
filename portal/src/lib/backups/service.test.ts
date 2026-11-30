@@ -102,3 +102,24 @@ describe("backup evidence", () => {
     expect(BACKUP_FEATURES.lifecycleRequests).toBe(false);
   });
 });
+
+describe("upload history", () => {
+  it("lists evidence from every job, newest first, and filters by job", async () => {
+    await service.createJob(admin, { name: "wazuh-weekly", assetName: null, expectedIntervalHours: 168, destination: "GDCC" }, "c");
+    await service.recordBackupEvidence(op, { ...success, completedAt: new Date("2026-10-13T00:00:00Z") }, "c");
+    await service.recordBackupEvidence(op, { ...success, jobName: "wazuh-weekly", completedAt: new Date("2026-10-13T12:00:00Z") }, "c");
+    await service.recordBackupEvidence(op, { ...success, result: "FAILED", completedAt: new Date("2026-10-14T00:00:00Z") }, "c");
+
+    const all = await service.uploadHistory(op);
+    expect(all.map((r) => [r.jobName, r.result])).toEqual([
+      ["hosxp-db-nightly", "FAILED"],
+      ["wazuh-weekly", "SUCCESS"],
+      ["hosxp-db-nightly", "SUCCESS"],
+    ]);
+    expect((await service.uploadHistory(op, "wazuh-weekly")).map((r) => r.jobName)).toEqual(["wazuh-weekly"]);
+  });
+
+  it("is not available to the Executive Viewer", async () => {
+    await expect(service.uploadHistory(exec)).rejects.toThrow(ForbiddenError);
+  });
+});
