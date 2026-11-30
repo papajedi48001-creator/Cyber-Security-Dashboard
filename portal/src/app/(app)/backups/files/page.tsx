@@ -3,7 +3,7 @@ import { can } from "@/lib/auth/authorize";
 import { readFilesStatus, readNasStatus } from "@/lib/backup-files/exchange";
 import { evaluateNasStatus, NAS_STALE_HOURS, type NasView } from "@/lib/backup-files/nas";
 import { DELETION_HOLD_HOURS, type BackupFileRequest, type RequestStatus } from "@/lib/backup-files/service";
-import { EXPAND_AT_PERCENT, evaluateFilesStatus, STATUS_STALE_MINUTES, type FilesState, type VolumeLevel } from "@/lib/backup-files/status";
+import { EXPAND_AT_PERCENT, evaluateFilesStatus, parseSort, sortFiles, STATUS_STALE_MINUTES, type FilesState, type FilesView, type SortKey, type VolumeLevel } from "@/lib/backup-files/status";
 import { formatBangkok } from "@/lib/format";
 import { getServices } from "@/lib/server/context";
 import { requirePageSession } from "@/lib/server/session";
@@ -40,66 +40,223 @@ const OUTCOME: Record<string, string> = {
   file_gone: "ไฟล์ถูกลบอัตโนมัติไปก่อนเพราะพื้นที่เต็ม",
 };
 
+const SORT_LABEL: Record<SortKey, string> = { date: "วันที่ backup", name: "ชื่อไฟล์", size: "ขนาดไฟล์" };
+
+function ZipIcon() {
+  return (
+    <svg className="file-icon" viewBox="0 0 24 24" aria-hidden="true">
+      <rect x="3" y="2" width="18" height="20" rx="3" />
+      <path d="M12 4v2m0 2v2m0 2v2" />
+      <rect x="10" y="14" width="4" height="4" rx="1" />
+    </svg>
+  );
+}
+
+function FolderIcon() {
+  return (
+    <svg className="folder-icon" viewBox="0 0 24 24" aria-hidden="true">
+      <path d="M3 6.5A1.5 1.5 0 0 1 4.5 5h4.6l2 2h8.4A1.5 1.5 0 0 1 21 8.5v9a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 17.5z" />
+    </svg>
+  );
+}
+
 const gb = (bytes: number) => `${(bytes / 1024 ** 3).toFixed(1)} GB`;
 const thaiDay = (date: string) =>
   new Intl.DateTimeFormat("th-TH", { timeZone: "UTC", day: "numeric", month: "short", weekday: "short" }).format(new Date(`${date}T00:00:00Z`));
 
-export default async function BackupFilesPage({ searchParams }: { searchParams: Promise<{ error?: string; notice?: string }> }) {
+type Params = { error?: string; notice?: string; where?: string; sort?: string; dir?: string };
+
+export default async function BackupFilesPage({ searchParams }: { searchParams: Promise<Params> }) {
   const session = await requirePageSession("evidence.read");
-  const { error, notice } = await searchParams;
+  const params = await searchParams;
+  const { error, notice } = params;
+  const where = params.where === "nas" ? "nas" : "gdcc";
   const { config, backupFiles } = getServices();
   const now = new Date();
   const configured = Boolean(config.gdccFiles);
   const view = evaluateFilesStatus(config.gdccFiles ? await readFilesStatus(config.gdccFiles.statusPath) : null, now);
   const nas = evaluateNasStatus(config.gdccFiles ? await readNasStatus(config.gdccFiles.statusPath) : null, now);
   const requests = await backupFiles.list(session.user);
-  const open = new Map(requests.filter((r) => ["PROPOSED", "APPROVED", "SENT"].includes(r.status)).map((r) => [r.fileName, r]));
-  const state = STATE[configured ? view.state : "not_configured"];
-  const canPropose = backupFiles.enabled && view.state === "fresh" && can(session.user, "backup.record");
-  const isAdmin = can(session.user, "config.manage");
   const csrf = <input type="hidden" name="csrf" value={session.csrfToken} />;
-  const missing = view.days.filter((d) => d.state === "missing").length;
 
   return (
     <>
       <p className="back"><Link href="/backups">← Backup Evidence</Link></p>
       <h1>ไฟล์ backup HOSxP</h1>
       <p className="lead">
-        ไฟล์ ZIP รายวันของ HOSxP สองที่: NAS ในโรงพยาบาล (ลบไฟล์เก่าเองตามจำนวนชุดที่กำหนด) และสำเนาในดิสก์เข้ารหัสบน VM GDCC
-        Portal เห็นเฉพาะชื่อไฟล์ ขนาด และผลตรวจ ไม่มีปุ่มลบทันทีหรือกู้คืน การทำลายไฟล์บน GDCC ก่อนเวลาต้องมีผู้เสนอ ผู้อนุมัติอีกคน และช่วงพักรอ {DELETION_HOLD_HOURS} ชั่วโมงที่ยกเลิกได้
+        ไฟล์ ZIP รายวันของ HOSxP บน GDCC และ NAS ในโรงพยาบาล Portal เห็นเฉพาะชื่อไฟล์ ขนาด และผลตรวจ ไม่มีปุ่มลบทันทีหรือกู้คืน
+        การทำลายไฟล์บน GDCC ก่อนเวลาต้องมีผู้เสนอ ผู้อนุมัติอีกคน และช่วงพักรอ {DELETION_HOLD_HOURS} ชั่วโมงที่ยกเลิกได้
       </p>
       {error && <p className="error" role="alert">{error}</p>}
       {notice && <p className="state-ok" role="status">{notice}</p>}
 
-      <NasSection nas={nas} />
+      <nav className="tabs" aria-label="ที่เก็บไฟล์">
+        <Link href="/backups/files" aria-current={where === "gdcc" ? "page" : undefined}>GDCC</Link>
+        <Link href="/backups/files?where=nas" aria-current={where === "nas" ? "page" : undefined}>NAS ในโรงพยาบาล</Link>
+      </nav>
 
-      <h2 className="section-title">สำเนาบน GDCC</h2>
-      <div className="card" aria-labelledby="volume-heading">
-        <h2 id="volume-heading">สถานะที่เก็บบน GDCC</h2>
-        <p>
-          ข้อมูลจาก GDCC: <strong className={state.className}>{state.text}</strong>
-          {view.generatedAt && <span className="muted"> · รายงานล่าสุด {formatBangkok(view.generatedAt)} (เกณฑ์ {STATUS_STALE_MINUTES} นาที)</span>}
+      {where === "gdcc" ? (
+        <GdccFiles view={view} configured={configured} requests={requests} params={params} session={session} csrf={csrf} enabled={backupFiles.enabled} />
+      ) : (
+        <NasSection nas={nas} />
+      )}
+    </>
+  );
+}
+
+function GdccFiles({
+  view,
+  configured,
+  requests,
+  params,
+  session,
+  csrf,
+  enabled,
+}: {
+  view: FilesView;
+  configured: boolean;
+  requests: BackupFileRequest[];
+  params: Params;
+  session: Awaited<ReturnType<typeof requirePageSession>>;
+  csrf: React.ReactNode;
+  enabled: boolean;
+}) {
+  const state = STATE[configured ? view.state : "not_configured"];
+  const open = new Map(requests.filter((r) => ["PROPOSED", "APPROVED", "SENT"].includes(r.status)).map((r) => [r.fileName, r]));
+  const canPropose = enabled && view.state === "fresh" && can(session.user, "backup.record");
+  const isAdmin = can(session.user, "config.manage");
+  const missing = view.days.filter((d) => d.state === "missing").length;
+  const sort = parseSort(params);
+  const files = sortFiles(view.files, sort.key, sort.dir);
+  const sortLink = (key: SortKey) => {
+    const dir = sort.key === key && sort.dir === "desc" ? "asc" : "desc";
+    return `/backups/files?sort=${key}&dir=${dir}`;
+  };
+  const sortHeader = (key: SortKey, label: string) => (
+    <th aria-sort={sort.key === key ? (sort.dir === "asc" ? "ascending" : "descending") : undefined}>
+      <Link href={sortLink(key)} className="sort-link">{label}{sort.key === key ? (sort.dir === "asc" ? " ▲" : " ▼") : ""}</Link>
+    </th>
+  );
+  const cannotPropose = !enabled
+    ? "คำขอทำลายไฟล์ยังไม่เปิดใช้"
+    : view.state !== "fresh"
+      ? "ข้อมูลจาก GDCC ไม่เป็นปัจจุบัน ยังยื่นคำขอไม่ได้"
+      : "ไม่มีสิทธิ์ยื่นคำขอ";
+
+  return (
+    <>
+      {view.state === "stale" && <p className="card state-bad">ข้อมูลข้างล่างเป็นของรอบที่แล้ว อาจไม่ตรงกับไฟล์ที่มีอยู่จริง และยื่นคำขอใหม่ไม่ได้จนกว่าข้อมูลจะกลับมา</p>}
+      {!configured && <p className="card state-warn">ยังไม่ได้ตั้งค่า: ตั้ง GDCC_FILES_STATUS_PATH ใน .env ของ Portal และเปิด timer sync ตาม runbook</p>}
+
+      <section className="card browser" aria-labelledby="gdcc-files-heading">
+        <header className="browser-bar">
+          <div className="crumbs">
+            <FolderIcon />
+            <span>GDCC</span>
+            <span aria-hidden="true">›</span>
+            <h2 id="gdcc-files-heading">HOSXP-BACKUP</h2>
+          </div>
+          <div className="chips">
+            <span className="chip"><ZipIcon /> {view.files.length} ไฟล์</span>
+            <span className={`chip ${state.className}`}>{state.text}</span>
+          </div>
+        </header>
+        <p className="browser-meta muted">
+          เรียงตาม {SORT_LABEL[sort.key]} {sort.dir === "desc" ? "จากมากไปน้อย" : "จากน้อยไปมาก"}
+          {view.generatedAt && <> · รายงานล่าสุด {formatBangkok(view.generatedAt)} (เกณฑ์ {STATUS_STALE_MINUTES} นาที)</>}
+          {view.inboxPending > 0 && <> · กำลังรับไฟล์ใหม่ {view.inboxPending} รายการ</>}
         </p>
-        {view.state === "stale" && <p className="card state-bad">ข้อมูลข้างล่างเป็นของรอบที่แล้ว อาจไม่ตรงกับไฟล์ที่มีอยู่จริง และยื่นคำขอใหม่ไม่ได้จนกว่าข้อมูลจะกลับมา</p>}
-        {!configured && <p className="muted">ตั้ง GDCC_FILES_STATUS_PATH ใน .env ของ Portal และเปิด timer sync ตาม runbook</p>}
+        <div className="table-wrap">
+          <table className="files">
+            <thead>
+              <tr>
+                <th className="icon-col">#</th>
+                {sortHeader("name", "ชื่อไฟล์")}
+                {sortHeader("date", "วันที่ backup")}
+                <th>ถึง GDCC</th>
+                {sortHeader("size", "ขนาดไฟล์")}
+                <th>checksum</th>
+                <th>สถานะ</th>
+                <th className="manage-col">จัดการไฟล์</th>
+              </tr>
+            </thead>
+            <tbody>
+              {files.map((f) => {
+                const pending = open.get(f.name);
+                return (
+                  <tr key={f.name}>
+                    <td className="icon-col"><ZipIcon /></td>
+                    <td className="name-col">{f.name}</td>
+                    <td>{thaiDay(f.backupDate)}</td>
+                    <td>{formatBangkok(f.modifiedAt)}</td>
+                    <td className={f.small ? "state-bad" : undefined}>{gb(f.sizeBytes)}{f.small && <div>เล็กผิดปกติ</div>}</td>
+                    <td className={f.checksum === "verified" ? "state-ok" : "state-warn"}>{f.checksum === "verified" ? "ตรง" : "ไม่มี checksum"}</td>
+                    <td>
+                      {f.protected ? (
+                        <span className="pill">ไฟล์ล่าสุด เก็บไว้เสมอ</span>
+                      ) : pending ? (
+                        <span className={`pill ${REQUEST[pending.status].className}`}>{REQUEST[pending.status].text}</span>
+                      ) : (
+                        <span className="muted">-</span>
+                      )}
+                    </td>
+                    <td className="manage-col">
+                      <details className="kebab">
+                        <summary aria-label={`จัดการไฟล์ ${f.name}`}>
+                          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="5" r="2" /><circle cx="12" cy="12" r="2" /><circle cx="12" cy="19" r="2" /></svg>
+                        </summary>
+                        <div className="menu">
+                          <p className="menu-title">{f.name}</p>
+                          <p className="muted">{gb(f.sizeBytes)} · ถึง GDCC {formatBangkok(f.modifiedAt)}</p>
+                          {f.protected ? (
+                            <p>ไฟล์ล่าสุด {view.keepMin} ไฟล์ต้องเก็บไว้เสมอ ขอทำลายไม่ได้</p>
+                          ) : pending ? (
+                            <p>มีคำขออยู่แล้ว: <strong>{REQUEST[pending.status].text}</strong> <a href="#requests">ดูคำขอ</a></p>
+                          ) : canPropose ? (
+                            <form className="stack" action={proposeDestroyAction}>
+                              <p className="menu-action">ขอทำลายไฟล์นี้</p>
+                              {csrf}
+                              <input type="hidden" name="fileName" value={f.name} />
+                              <label>เหตุผล<textarea name="reason" rows={2} required minLength={10} maxLength={500} /></label>
+                              <label>
+                                <input type="checkbox" name="confirm" required /> เข้าใจว่าเมื่อได้รับอนุมัติและพ้นช่วงพักรอ {DELETION_HOLD_HOURS} ชม. ไฟล์นี้จะถูกทำลายถาวรและกู้คืนไม่ได้
+                              </label>
+                              <button type="submit">ส่งคำขอทำลาย</button>
+                            </form>
+                          ) : (
+                            <p className="muted">{cannotPropose}</p>
+                          )}
+                        </div>
+                      </details>
+                    </td>
+                  </tr>
+                );
+              })}
+              {files.length === 0 && (
+                <tr><td colSpan={8} className={view.state === "fresh" ? "state-bad" : "muted"}>{view.state === "fresh" ? "ไม่มีไฟล์ backup บน GDCC" : "ไม่มีข้อมูล"}</td></tr>
+              )}
+            </tbody>
+          </table>
+        </div>
         {view.volume && (
-          <>
-            <div className="meter" role="img" aria-label={`ใช้พื้นที่ ${view.volume.usedPercent}%`}>
-              <span className={`meter-fill ${view.volume.level}`} style={{ width: `${Math.min(view.volume.usedPercent, 100)}%` }} />
-              <span className="meter-mark" style={{ left: `${EXPAND_AT_PERCENT}%` }} title={`${EXPAND_AT_PERCENT}%`} />
-              <span className="meter-mark" style={{ left: `${view.volume.maxUsePercent}%` }} title={`${view.volume.maxUsePercent}%`} />
+          <footer className="storage">
+            <div>
+              <strong>พื้นที่จัดเก็บข้อมูล</strong>
+              <div className="meter" role="img" aria-label={`ใช้พื้นที่ ${view.volume.usedPercent}%`}>
+                <span className={`meter-fill ${view.volume.level}`} style={{ width: `${Math.min(view.volume.usedPercent, 100)}%` }} />
+                <span className="meter-mark" style={{ left: `${EXPAND_AT_PERCENT}%` }} title={`${EXPAND_AT_PERCENT}%`} />
+                <span className="meter-mark" style={{ left: `${view.volume.maxUsePercent}%` }} title={`${view.volume.maxUsePercent}%`} />
+              </div>
+              <span>{gb(view.volume.usedBytes)} จาก {gb(view.volume.totalBytes)} ({view.volume.usedPercent}%)</span>
             </div>
             <p>
-              ใช้ {gb(view.volume.usedBytes)} จาก {gb(view.volume.totalBytes)} ({view.volume.usedPercent}%) · ว่าง {gb(view.volume.freeBytes)} ·{" "}
               <span className={VOLUME[view.volume.level].className}>{VOLUME[view.volume.level].text}</span>
+              <br />
+              <span className="muted">ใช้ดิสก์ร่วมกับ replica HOSxP เกิน {view.volume.maxUsePercent}% ระบบลบไฟล์เก่าสุดเอง โดยเก็บไฟล์ล่าสุด {view.keepMin} ไฟล์ไว้เสมอ</span>
             </p>
-            <p className="muted">
-              ดิสก์นี้ใช้ร่วมกับ replica HOSxP ซึ่งได้สิทธิ์ก่อน เมื่อเกิน {view.volume.maxUsePercent}% ระบบลบไฟล์เก่าสุดเองโดยเก็บไฟล์ล่าสุด {view.keepMin} ไฟล์ไว้เสมอ
-              {view.inboxPending > 0 && ` · กำลังรับไฟล์ใหม่ ${view.inboxPending} รายการ`}
-            </p>
-          </>
+          </footer>
         )}
-      </div>
+      </section>
 
       {view.days.length > 0 && (
         <div className="card" aria-labelledby="days-heading">
@@ -118,61 +275,7 @@ export default async function BackupFilesPage({ searchParams }: { searchParams: 
         </div>
       )}
 
-      <div className="card table-wrap">
-        <h2>ไฟล์ที่เก็บบน GDCC</h2>
-        <table>
-          <thead>
-            <tr><th>วันที่ backup</th><th>ชื่อไฟล์</th><th>ขนาด</th><th>checksum</th><th>ถึง GDCC</th><th>การเก็บ</th></tr>
-          </thead>
-          <tbody>
-            {view.files.map((f) => {
-              const pending = open.get(f.name);
-              return (
-                <tr key={f.name}>
-                  <td>{thaiDay(f.backupDate)}</td>
-                  <td><code>{f.name}</code></td>
-                  <td className={f.small ? "state-bad" : undefined}>
-                    {gb(f.sizeBytes)}
-                    {f.small && <div>เล็กผิดปกติ</div>}
-                  </td>
-                  <td className={f.checksum === "verified" ? "state-ok" : "state-warn"}>
-                    {f.checksum === "verified" ? "ตรงตอนรับไฟล์" : "ไม่มีไฟล์ checksum"}
-                  </td>
-                  <td>{formatBangkok(f.modifiedAt)}</td>
-                  <td>
-                    {f.protected ? (
-                      <span className="muted">ไฟล์ล่าสุด เก็บไว้เสมอ</span>
-                    ) : pending ? (
-                      <span className={REQUEST[pending.status].className}>{REQUEST[pending.status].text}</span>
-                    ) : canPropose ? (
-                      <details>
-                        <summary>ขอทำลายไฟล์นี้</summary>
-                        <form className="stack" action={proposeDestroyAction}>
-                          {csrf}
-                          <input type="hidden" name="fileName" value={f.name} />
-                          <label>เหตุผล<textarea name="reason" rows={2} required minLength={10} maxLength={500} /></label>
-                          <label>
-                            <input type="checkbox" name="confirm" required /> เข้าใจว่าเมื่อได้รับอนุมัติและพ้นช่วงพักรอ ไฟล์นี้จะถูกทำลายถาวรและกู้คืนไม่ได้
-                          </label>
-                          <button type="submit">ส่งคำขอทำลาย</button>
-                        </form>
-                      </details>
-                    ) : (
-                      <span className="muted">เก็บไว้</span>
-                    )}
-                  </td>
-                </tr>
-              );
-            })}
-            {view.files.length === 0 && (
-              <tr><td colSpan={6} className={view.state === "fresh" ? "state-bad" : "muted"}>{view.state === "fresh" ? "ไม่มีไฟล์ backup บน GDCC" : "ไม่มีข้อมูล"}</td></tr>
-            )}
-          </tbody>
-        </table>
-        {!backupFiles.enabled && configured && <p className="muted">คำขอทำลายไฟล์ยังไม่เปิดใช้ (ต้องตั้ง GDCC_FILES_REQUESTS_OUTBOX)</p>}
-      </div>
-
-      <div className="card table-wrap">
+      <div className="card table-wrap" id="requests">
         <h2>คำขอจัดการไฟล์</h2>
         <table>
           <thead>
@@ -216,7 +319,6 @@ function NasSection({ nas }: { nas: NasView }) {
   const missing = nas.days.filter((d) => d.state === "missing").length;
   return (
     <>
-      <h2 className="section-title">NAS ในโรงพยาบาล</h2>
       <div className="card" aria-labelledby="nas-heading">
         <h2 id="nas-heading">การเก็บไฟล์บน NAS</h2>
         <p>
@@ -259,22 +361,32 @@ function NasSection({ nas }: { nas: NasView }) {
         )}
       </div>
       {nas.sets.length > 0 && (
-        <div className="card table-wrap">
-          <h2>ชุดที่เก็บบน NAS</h2>
-          <table>
-            <thead><tr><th>วันที่ backup</th><th>ไฟล์ ZIP</th><th>ขนาด</th></tr></thead>
-            <tbody>
-              {nas.sets.map((set) => (
-                <tr key={set.date + set.zipName}><td>{thaiDay(set.date)}</td><td><code>{set.zipName}</code></td><td>{gb(set.zipBytes)}</td></tr>
-              ))}
-            </tbody>
-          </table>
+        <section className="card browser" aria-labelledby="nas-files-heading">
+          <header className="browser-bar">
+            <div className="crumbs">
+              <FolderIcon />
+              <span>NAS</span>
+              <span aria-hidden="true">›</span>
+              <h2 id="nas-files-heading">ชุดที่เก็บบน NAS</h2>
+            </div>
+            <div className="chips"><span className="chip"><ZipIcon /> {nas.sets.length} ไฟล์</span></div>
+          </header>
+          <div className="table-wrap">
+            <table className="files">
+              <thead><tr><th className="icon-col">#</th><th>ชื่อไฟล์</th><th>วันที่ backup</th><th>ขนาดไฟล์</th></tr></thead>
+              <tbody>
+                {nas.sets.map((set) => (
+                  <tr key={set.date + set.zipName}><td className="icon-col"><ZipIcon /></td><td className="name-col">{set.zipName}</td><td>{thaiDay(set.date)}</td><td>{gb(set.zipBytes)}</td></tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
           {nas.deletedFiles.length > 0 && (
-            <p className="muted">
+            <p className="muted browser-meta">
               {nas.dryRun ? `รอบทดลอง (ยังไม่ลบจริง) จะลบ ${nas.deletedFiles.length} ไฟล์: ` : `รอบล่าสุดลบไฟล์เก่า ${nas.deletedFiles.length} ไฟล์: `}{nas.deletedFiles.slice(0, 10).map((f) => <code key={f}>{f}</code>).reduce<React.ReactNode[]>((acc, el, i) => (i ? [...acc, " ", el] : [el]), [])}
             </p>
           )}
-        </div>
+        </section>
       )}
     </>
   );

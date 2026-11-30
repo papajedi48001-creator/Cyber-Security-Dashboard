@@ -50,12 +50,13 @@ test("NAS retention shows its last run, and no report shows as unavailable rathe
   writeStatus(new Date());
   writeNasStatus(null);
   const page = await (await browser.newContext({ storageState: storageFile("opA") })).newPage();
-  await page.goto("/backups/files");
+  await page.goto("/backups/files?where=nas");
   await expect(page.getByText("ไม่มีข้อมูลจาก NAS")).toBeVisible();
   writeNasStatus(new Date());
   await page.reload();
   await expect(page.getByText("รอบล่าสุดทำงานปกติ")).toBeVisible();
   await expect(page.getByRole("heading", { name: "ชุดที่เก็บบน NAS" })).toBeVisible();
+  await expect(page.getByText(/จัดการไฟล์/)).toHaveCount(0);
   writeNasStatus(new Date(Date.now() - 30 * 3_600_000));
   await page.reload();
   await expect(page.getByText("ไม่ได้รับรายงาน", { exact: true })).toBeVisible();
@@ -71,7 +72,8 @@ test("destroying a GDCC backup file needs a reason, a second person's approval a
   await expect(row(operator, names[0]!)).toContainText("ไฟล์ล่าสุด เก็บไว้เสมอ");
   await expect(operator.getByRole("button", { name: /ลบทันที|กู้คืน|restore/i })).toHaveCount(0);
 
-  await row(operator, oldest).getByText("ขอทำลายไฟล์นี้").click();
+  await row(operator, oldest).getByLabel(`จัดการไฟล์ ${oldest}`).click();
+  await expect(row(operator, oldest).getByText("ขอทำลายไฟล์นี้")).toBeVisible();
   await row(operator, oldest).getByLabel("เหตุผล").fill("พื้นที่ใกล้เต็ม ไฟล์นี้เก่ากว่าที่ต้องเก็บ");
   await row(operator, oldest).getByLabel(/เข้าใจว่าเมื่อได้รับอนุมัติ/).check();
   await row(operator, oldest).getByRole("button", { name: "ส่งคำขอทำลาย" }).click();

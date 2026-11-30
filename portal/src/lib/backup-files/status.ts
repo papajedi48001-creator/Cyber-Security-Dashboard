@@ -161,3 +161,20 @@ export function evaluateFilesStatus(status: FilesStatus | null, now: Date): File
     outcomes: new Map(status.requests.map((r) => [r.id, r])),
   };
 }
+
+export type SortKey = "date" | "name" | "size";
+export type SortDir = "asc" | "desc";
+
+export function parseSort(params: { sort?: string; dir?: string }): { key: SortKey; dir: SortDir } {
+  const key = params.sort === "name" || params.sort === "size" ? params.sort : "date";
+  return { key, dir: params.dir === "asc" ? "asc" : "desc" };
+}
+
+export function sortFiles<T extends { name: string; sizeBytes: number; backupDate: string }>(files: T[], key: SortKey, dir: SortDir): T[] {
+  const value = (f: T) => (key === "size" ? f.sizeBytes : key === "name" ? f.name : `${f.backupDate} ${f.name}`);
+  const sorted = [...files].sort((a, b) => {
+    const [x, y] = [value(a), value(b)];
+    return x < y ? -1 : x > y ? 1 : 0;
+  });
+  return dir === "desc" ? sorted.reverse() : sorted;
+}

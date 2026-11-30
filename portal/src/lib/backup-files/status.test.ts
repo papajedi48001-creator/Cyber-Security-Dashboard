@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { evaluateFilesStatus, parseFilesStatus, STATUS_STALE_MINUTES } from "./status";
+import { evaluateFilesStatus, parseFilesStatus, parseSort, sortFiles, STATUS_STALE_MINUTES } from "./status";
 
 const GIB = 1024 ** 3;
 const now = new Date("2026-11-27T04:00:00Z"); // 11:00 Bangkok
@@ -93,5 +93,15 @@ describe("evaluateFilesStatus", () => {
     const view = evaluateFilesStatus(parseFilesStatus(JSON.stringify(status())), now);
     expect(view.pruned[0]!.file).toBe("MySQL_backup_a_20261120000103.ZIP");
     expect(view.outcomes.get("r1")?.outcome).toBe("destroyed");
+  });
+});
+
+describe("sortFiles", () => {
+  const files = evaluateFilesStatus(parseFilesStatus(JSON.stringify(status())), now).files;
+  it("sorts by backup date, name or size in either direction and ignores unknown keys", () => {
+    expect(sortFiles(files, "date", "desc").map((f) => f.backupDate)).toEqual(["2026-11-27", "2026-11-26", "2026-11-24", "2026-11-23"]);
+    expect(sortFiles(files, "size", "asc")[0]!.sizeBytes).toBe(10 * GIB);
+    expect(sortFiles(files, "name", "asc")[0]!.name).toBe("MySQL_backup_a_20261123000103.ZIP");
+    expect(parseSort({ sort: "evil", dir: "x" })).toEqual({ key: "date", dir: "desc" });
   });
 });
