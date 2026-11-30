@@ -21,14 +21,29 @@ else COMP=(gzip -1); EXT=gz; fi
 NAME="hos-seed.sql.$EXT"
 rm -f "$OUT"/hos-seed.*
 
+# Tables whose column names are not plain ASCII (e.g. Thai headers imported from
+# Excel) break the binary-charset dump; they are dumped after the main dump with
+# utf8mb4, in the same stream. They are small; replication catch-up starts from
+# the main dump's GTID and runs IDEMPOTENT, so their few seconds of lag are covered.
+ODD_SQL="SELECT DISTINCT table_name FROM information_schema.columns WHERE table_schema='$DB' AND LENGTH(column_name)<>CHAR_LENGTH(column_name)"
+mapfile -t ODD < <(mariadb -N -e "$ODD_SQL")
 mapfile -t IGNORE < <(mariadb -N -e "SELECT CONCAT('--ignore-table=', table_schema, '.', table_name) FROM information_schema.tables WHERE table_schema='$DB' AND table_name LIKE 'replicate\\_log%'")
-log "dump of $DB started, skipping ${#IGNORE[@]} replicate_log tables, compressing with ${COMP[0]}"
-mariadb-dump --default-character-set=binary --single-transaction --master-data=2 --gtid \
-  --routines --triggers --events --hex-blob --quick --max-allowed-packet=1G \
-  "${IGNORE[@]}" --databases "$DB" \
-  | tee >(tail -n 30 > "$OUT/tail.sql") | "${COMP[@]}" > "$OUT/$NAME.part"
+for t in "${ODD[@]}"; do IGNORE+=("--ignore-table=$DB.$t"); done
+log "dump of $DB started, skipping replicate_log tables, ${#ODD[@]} non-ASCII-column tables (${ODD[*]:-none}) go last with utf8mb4, compressing with ${COMP[0]}"
+{
+  mariadb-dump --default-character-set=binary --single-transaction --master-data=2 --gtid \
+    --routines --triggers --events --hex-blob --quick --max-allowed-packet=1G \
+    "${IGNORE[@]}" --databases "$DB"
+  if [ "${#ODD[@]}" -gt 0 ]; then
+    echo "USE \`$DB\`;"
+    mariadb-dump --default-character-set=utf8mb4 --single-transaction --skip-triggers \
+      --hex-blob --quick --max-allowed-packet=1G "$DB" "${ODD[@]}"
+  fi
+} | tee >(head -n 80 > "$OUT/head.sql"; cat > /dev/null) >(tail -n 30 > "$OUT/tail.sql") \
+  | "${COMP[@]}" > "$OUT/$NAME.part"
 sleep 5
-GTID=$(sed -n "s/^-- SET GLOBAL gtid_slave_pos='\(.*\)';$/\1/p" "$OUT/tail.sql")
+# --master-data writes the GTID near the top of the dump, not at the end.
+GTID=$(sed -n "s/^-- SET GLOBAL gtid_slave_pos='\(.*\)';$/\1/p" "$OUT/head.sql" | head -1)
 grep -q '^-- Dump completed' "$OUT/tail.sql" || { log "dump did not complete"; exit 1; }
 [ -n "$GTID" ] || { log "no GTID position in dump"; exit 1; }
 mv "$OUT/$NAME.part" "$OUT/$NAME"

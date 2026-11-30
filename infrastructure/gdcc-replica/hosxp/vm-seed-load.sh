@@ -27,11 +27,17 @@ log "loading $NAME (several hours)"
 log "load done; tables in hos: $(mariadb -N -e "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema='hos'")"
 
 PASS=$(cat /root/.hosxp-repl.pass)
+# replicate_log tables are left out of the seed; ignore them for connection 'hosxp'
+# now and after restarts (the unprefixed filters in replica.cnf belong to the default connection).
+printf '[mariadb]\nhosxp.replicate_wild_ignore_table = hos.replicate_log%%\n' > /etc/my.cnf.d/hosxp-replica.cnf
 mariadb <<SQL
 STOP ALL SLAVES;
 SET GLOBAL gtid_slave_pos = '$GTID';
 CHANGE MASTER 'hosxp' TO MASTER_HOST='127.0.0.1', MASTER_PORT=$TUNNEL_PORT, MASTER_USER='repl_gdcc',
   MASTER_PASSWORD='$PASS', MASTER_USE_GTID=slave_pos, MASTER_CONNECT_RETRY=30;
+SET @@default_master_connection = 'hosxp';
+SET GLOBAL replicate_wild_ignore_table = 'hos.replicate_log%';
+SET @@default_master_connection = '';
 SET GLOBAL slave_exec_mode = 'IDEMPOTENT';
 START SLAVE 'hosxp';
 SQL
