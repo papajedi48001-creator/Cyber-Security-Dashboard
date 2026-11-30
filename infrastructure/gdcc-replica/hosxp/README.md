@@ -6,7 +6,7 @@
 |---|---|---|
 | `hos-replica-prepare.sh` | HOSxP | บัญชี `repl_gdcc@127.0.0.1` (REPLICATION SLAVE เท่านั้น), key และ service `gdcc-hosxp-tunnel` (ssh -R 127.0.0.1:3317 → 127.0.0.1:3306), ไฟล์ส่งต่อสำหรับ VM |
 | `vm-replica-prepare.sh` | VM | บัญชี `hosxp-tunnel` เปิดได้แค่ remote forward 127.0.0.1:3317 ไม่มี shell ไม่มี -L เก็บรหัส replication ใน `/root/.hosxp-repl.pass` แล้วลบไฟล์ส่งต่อ |
-| `hos-seed-dump.sh` | HOSxP | dump ฐาน hos (ไม่รวม `replicate_log%`) บีบอัดลงดิสก์ แล้วส่งเข้า inbox บน GDCC พร้อม SHA-256 และตำแหน่ง GTID |
-| `vm-seed-load.sh` | VM | ตรวจ SHA-256 โหลดข้อมูล ตั้ง `gtid_slave_pos` แล้วเริ่ม connection `hosxp` |
+| `hos-seed-dump.sh` | HOSxP | dump ฐาน hos (ไม่รวม `replicate_log%`; ตารางที่ชื่อคอลัมน์ไม่ใช่ภาษาอังกฤษ เช่น `export` ที่ import จาก Excel จะ dump แยกต่อท้ายด้วย utf8mb4 เพราะ dump แบบ binary อ่านไม่ได้ พบเมื่อ 28/11/2569) บีบอัดลงดิสก์ แล้วส่งเข้า inbox บน GDCC พร้อม SHA-256 และตำแหน่ง GTID |
+| `vm-seed-load.sh` | VM | ตรวจ SHA-256 โหลดข้อมูล ตั้ง `gtid_slave_pos` ตั้งให้ connection `hosxp` ข้ามตาราง `hos.replicate_log%` (ถาวรใน `/etc/my.cnf.d/hosxp-replica.cnf`) แล้วเริ่ม connection `hosxp` |
 
 ซ้อมกับ MariaDB 10.11 สองตัวในเครื่องทดสอบแล้ว (27/11/2569): ภาษาไทย tis620 และ blob ถูกต้อง, ตาราง `replicate_log%` ไม่ถูกคัดลอกทั้งใน dump และหลัง dump, ไล่ข้อมูลหลัง dump ทัน; tunnel รับเฉพาะพอร์ต 3317 ปฏิเสธพอร์ตอื่น คำสั่ง shell และ -L
