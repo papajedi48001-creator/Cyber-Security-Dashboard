@@ -101,6 +101,22 @@ test("destroying a GDCC backup file needs a reason, a second person's approval a
   await expect(operator.getByRole("row").filter({ hasText: "e2e-op-a" }).filter({ hasText: oldest })).toContainText("ยกเลิก");
 });
 
+test("a missing day offers the manual upload command for the HOSxP server, never an upload button", async ({ browser }) => {
+  writeStatus(new Date());
+  const page = await (await browser.newContext({ storageState: storageFile("opA") })).newPage();
+  await page.goto("/backups/files");
+  const missingDate = new Date(Date.now() + 7 * 3_600_000 - 2 * 86_400_000).toISOString().slice(0, 10);
+  const day = page.locator("li.day.missing");
+  await expect(day).toHaveCount(1);
+  await day.getByText("อัปโหลดเอง", { exact: true }).click();
+  await expect(day.locator("code").first()).toHaveText(`sudo systemctl start hosxp-offsite-upload-file@${missingDate}.service`);
+  await page.getByRole("row").filter({ hasText: oldest }).getByLabel(`จัดการไฟล์ ${oldest}`).click();
+  await expect(page.getByRole("row").filter({ hasText: oldest }).locator("code").first()).toHaveText(
+    `sudo systemctl start hosxp-offsite-upload-file@${oldest}.service`,
+  );
+  await expect(page.getByRole("button", { name: /อัปโหลด|upload/i })).toHaveCount(0);
+});
+
 test("an old GDCC status shows as stale and accepts no new requests", async ({ browser }) => {
   writeStatus(new Date(Date.now() - 2 * 3_600_000));
   const page = await (await browser.newContext({ storageState: storageFile("opA") })).newPage();

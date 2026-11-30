@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { evaluateFilesStatus, parseFilesStatus, parseSort, sortFiles, STATUS_STALE_MINUTES } from "./status";
+import { evaluateFilesStatus, manualUploadCommands, parseFilesStatus, parseSort, sortFiles, STATUS_STALE_MINUTES } from "./status";
 
 const GIB = 1024 ** 3;
 const now = new Date("2026-11-27T04:00:00Z"); // 11:00 Bangkok
@@ -103,5 +103,23 @@ describe("sortFiles", () => {
     expect(sortFiles(files, "size", "asc")[0]!.sizeBytes).toBe(10 * GIB);
     expect(sortFiles(files, "name", "asc")[0]!.name).toBe("MySQL_backup_a_20261123000103.ZIP");
     expect(parseSort({ sort: "evil", dir: "x" })).toEqual({ key: "date", dir: "desc" });
+  });
+});
+
+describe("manualUploadCommands", () => {
+  it("names the HOSxP-server unit for a backup date or a file", () => {
+    expect(manualUploadCommands("2026-11-28")).toEqual({
+      start: "sudo systemctl start hosxp-offsite-upload-file@2026-11-28.service",
+      log: "sudo journalctl -u hosxp-offsite-upload-file@2026-11-28.service",
+    });
+    expect(manualUploadCommands("MySQL_backup_a_20261128000103.ZIP")?.start).toBe(
+      "sudo systemctl start hosxp-offsite-upload-file@MySQL_backup_a_20261128000103.ZIP.service",
+    );
+  });
+
+  it("refuses anything that is not a date or a backup file name", () => {
+    for (const bad of ["", "2026-11-2", "../MySQL_backup_a.ZIP", "MySQL_backup_a.ZIP; rm -rf /", "patient.sql", "MySQL_backup_a b.ZIP"]) {
+      expect(manualUploadCommands(bad)).toBeNull();
+    }
   });
 });

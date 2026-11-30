@@ -8,7 +8,7 @@
 | `hosxp_offsite.py store` | รันบน VM GDCC ทุก 10 นาที: ตรวจ SHA-256 แล้วย้ายเข้าโฟลเดอร์ที่มีแต่ root อ่านได้ ทำคำขอทำลายไฟล์ที่ Portal อนุมัติและพ้นช่วงพักรอแล้ว จากนั้นถ้าดิสก์เข้ารหัสใช้เกิน 85% ลบไฟล์เก่าสุดทีละไฟล์ โดยเก็บไฟล์ล่าสุดไว้อย่างน้อย 2 ไฟล์ สุดท้ายเขียนไฟล์สถานะให้ Portal |
 | `hosxp_offsite.py sync` | รันบน Portal server ทุก 5 นาที: ส่งคำขอที่พ้นช่วงพักรอไปที่ GDCC และดึงไฟล์สถานะกลับมา ([ADR 0011](../../docs/adr/0011-manage-hosxp-backup-files-on-gdcc.md)) |
 | `sshd-hosxp-upload.conf.example` | บัญชี `hosxp-upload` ใช้ได้แค่ SFTP ใน chroot ที่มีโฟลเดอร์ `inbox` เท่านั้น อ่านหรือลบไฟล์ที่เก็บแล้วไม่ได้ |
-| `systemd/*.example` | upload 05:00, 08:00, 12:00 น. (รอบหลังส่งเฉพาะไฟล์ที่ยังไม่ถึง), store ทุก 10 นาที และ `portal-gdcc-files-sync` บน Portal server ทุก 5 นาที |
+| `systemd/*.example` | upload 05:00, 08:00, 12:00 น. (รอบหลังส่งเฉพาะไฟล์ที่ยังไม่ถึง), `hosxp-offsite-upload-file@` สำหรับอัปโหลดเอง, store ทุก 10 นาที และ `portal-gdcc-files-sync` บน Portal server ทุก 5 นาที |
 
 ## กติกาสำคัญ
 
@@ -35,6 +35,19 @@
 3. หลังอนุมัติมีช่วงพักรอ 24 ชั่วโมง ผู้เสนอหรือ Administrator ยกเลิกได้ตลอดช่วงนี้
 4. พ้นช่วงพักรอ worker เขียนคำขอลง outbox แล้ว sync ส่งไป GDCC
 5. store บน GDCC ตรวจซ้ำ (ชื่อไฟล์ ขนาด ไม่ใช่ไฟล์ล่าสุด และเวลาพักรอ) แล้วจึงลบ ผลกลับมาในไฟล์สถานะและบันทึกในคำขอ
+
+อัปโหลดเอง (manual) เมื่อวันไหนขาดไฟล์ ส่งไม่สำเร็จ หรือต้องการส่งไฟล์ใดใหม่: รันบนเครื่อง HOSxP
+
+```
+sudo systemctl start hosxp-offsite-upload-file@2026-11-28.service   # ตามวันที่ backup
+sudo systemctl start hosxp-offsite-upload-file@<ชื่อไฟล์>.service    # หรือตามชื่อไฟล์
+sudo journalctl -u hosxp-offsite-upload-file@2026-11-28.service       # ดูผล
+```
+
+- ใช้ key และ sandbox เดียวกับรอบอัตโนมัติ ส่งได้แม้ไฟล์เก่ากว่า 2 วัน เคยส่งแล้ว หรือเคยถูกปฏิเสธ แต่ยังตรวจขนาดและสารบัญ ZIP เหมือนเดิม
+- ถ้ารอบอัตโนมัติกำลังส่งอยู่จะขึ้น `upload.busy` ให้สั่งใหม่เมื่อรอบนั้นจบ
+- เมนู ⋮ ในหน้า Portal และช่องวันที่ขาดจะแสดงคำสั่งของไฟล์หรือวันนั้นให้คัดลอก Portal ไม่ได้สั่งอัปโหลดเอง แล้วติดตามจนไฟล์ถึง GDCC และ checksum ตรง
+- ติดตั้ง `systemd/hosxp-offsite-upload-file@.service.example` เป็น `/etc/systemd/system/hosxp-offsite-upload-file@.service` แล้ว `systemctl daemon-reload` (ต้องได้รับอนุมัติจากโรงพยาบาลก่อน)
 
 Portal ไม่ต่อ GDCC เอง บัญชี `portal-ops` บน VM ใช้ได้แค่ SFTP ใน `/srv/secure/ops`: อ่าน `status/status.json` และเขียนลง `requests/` เท่านั้น มองไม่เห็นไฟล์ backup
 

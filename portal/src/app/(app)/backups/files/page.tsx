@@ -3,7 +3,7 @@ import { can } from "@/lib/auth/authorize";
 import { readFilesStatus, readNasStatus } from "@/lib/backup-files/exchange";
 import { evaluateNasStatus, NAS_STALE_HOURS, type NasView } from "@/lib/backup-files/nas";
 import { DELETION_HOLD_HOURS, type BackupFileRequest, type RequestStatus } from "@/lib/backup-files/service";
-import { EXPAND_AT_PERCENT, evaluateFilesStatus, parseSort, sortFiles, STATUS_STALE_MINUTES, type FilesState, type FilesView, type SortKey, type VolumeLevel } from "@/lib/backup-files/status";
+import { EXPAND_AT_PERCENT, evaluateFilesStatus, manualUploadCommands, parseSort, sortFiles, STATUS_STALE_MINUTES, type FilesState, type FilesView, type SortKey, type VolumeLevel } from "@/lib/backup-files/status";
 import { formatBangkok } from "@/lib/format";
 import { getServices } from "@/lib/server/context";
 import { requirePageSession } from "@/lib/server/session";
@@ -57,6 +57,21 @@ function FolderIcon() {
     <svg className="folder-icon" viewBox="0 0 24 24" aria-hidden="true">
       <path d="M3 6.5A1.5 1.5 0 0 1 4.5 5h4.6l2 2h8.4A1.5 1.5 0 0 1 21 8.5v9a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 17.5z" />
     </svg>
+  );
+}
+
+function ManualUpload({ target, intro }: { target: string; intro: string }) {
+  const commands = manualUploadCommands(target);
+  if (!commands) return null;
+  return (
+    <div className="manual-upload">
+      <p className="menu-action-neutral">อัปโหลดเองจากเครื่อง HOSxP</p>
+      <p className="muted">{intro} รันบนเครื่อง HOSxP (Portal ไม่ได้สั่งให้):</p>
+      <pre><code>{commands.start}</code></pre>
+      <p className="muted">ดูผล:</p>
+      <pre><code>{commands.log}</code></pre>
+      <p className="muted">ไฟล์จะขึ้นในตารางนี้หลัง GDCC ตรวจ checksum (ภายในราว 15 นาทีหลังส่งเสร็จ)</p>
+    </div>
   );
 }
 
@@ -226,6 +241,7 @@ function GdccFiles({
                           ) : (
                             <p className="muted">{cannotPropose}</p>
                           )}
+                          <ManualUpload target={f.name} intro="ส่งไฟล์นี้ขึ้น GDCC ใหม่ เช่นเมื่อไฟล์บน GDCC เล็กผิดปกติ" />
                         </div>
                       </details>
                     </td>
@@ -269,6 +285,14 @@ function GdccFiles({
               <li key={d.date} className={`day ${d.state}`}>
                 <span>{thaiDay(d.date)}</span>
                 <strong>{d.state === "present" ? "มีไฟล์" : d.state === "pending" ? "รอไฟล์วันนี้" : "ไม่มีไฟล์"}</strong>
+                {d.state === "missing" && (
+                  <details className="day-upload">
+                    <summary>อัปโหลดเอง</summary>
+                    <div className="menu">
+                      <ManualUpload target={d.date} intro={`ส่งไฟล์ backup ของวัน${thaiDay(d.date)} ที่ยังอยู่บน NAS`} />
+                    </div>
+                  </details>
+                )}
               </li>
             ))}
           </ul>

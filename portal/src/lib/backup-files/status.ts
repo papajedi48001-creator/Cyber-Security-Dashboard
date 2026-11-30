@@ -178,3 +178,12 @@ export function sortFiles<T extends { name: string; sizeBytes: number; backupDat
   });
   return dir === "desc" ? sorted.reverse() : sorted;
 }
+
+const UPLOAD_TARGET = /^(\d{4}-\d\d-\d\d|MySQL_backup_[A-Za-z0-9._-]+\.zip)$/i;
+
+/** Commands an operator runs on the HOSxP server for a manual upload (ADR 0011). The Portal only shows them. */
+export function manualUploadCommands(target: string): { start: string; log: string } | null {
+  if (!UPLOAD_TARGET.test(target) || target.includes("..")) return null;
+  const unit = `hosxp-offsite-upload-file@${target}.service`;
+  return { start: `sudo systemctl start ${unit}`, log: `sudo journalctl -u ${unit}` };
+}

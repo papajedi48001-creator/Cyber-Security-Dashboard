@@ -9,7 +9,10 @@ upload (HOSxP server, after the nightly backup has finished)
     written under a dot name and renamed when complete, together with a SHA-256
     sidecar. A file much smaller than the recent ones, or whose ZIP directory
     cannot be read (the backup stopped mid-write), is not sent: it is recorded
-    as FAILED. The inner table files are password-protected by the HOSxP backup
+    as FAILED. With --file NAME or --file YYYY-MM-DD (repeatable) it sends
+    just those files, or that day's file, from the source directory, however old, even when sent or refused before; the
+    same size and ZIP checks apply. Only one upload runs at a time.
+    The inner table files are password-protected by the HOSxP backup
     program, so their contents cannot be tested here; the password is kept off
     the GDCC VM.
     One Backup Evidence line per file goes to an outbox for the Portal:
@@ -40,7 +43,9 @@ Standard library only; runs on Python 3.6 (EL8) and later. Never prints the
 GDCC address or key path.
 """
 import argparse
+import contextlib
 import datetime as dt
+import fcntl
 import hashlib
 import json
 import os
@@ -57,6 +62,7 @@ from pathlib import Path
 JOB = "hosxp-daily-zip"
 HEADER = "job,result,completed_at,size_bytes,encrypted,retention_until"
 BACKUP_NAME = re.compile(r"^MySQL_backup_[A-Za-z0-9._-]+\.zip$", re.IGNORECASE)
+BACKUP_DATE = re.compile(r"^(\d{4})-(\d\d)-(\d\d)$")
 REMOTE_INBOX = "/inbox"
 SFTP_TIMEOUT_SECONDS = 12 * 3600
 PARTIAL_MAX_AGE_SECONDS = 2 * 86400
@@ -65,7 +71,7 @@ HISTORY = 7
 
 class UploadOptions(object):
     def __init__(self, source, state, outbox, destination, key, settle_minutes=30, lookback_days=2,
-                 min_bytes=1024 ** 3, min_ratio=0.5, env=None):
+                 min_bytes=1024 ** 3, min_ratio=0.5, env=None, files=None):
         self.source = Path(source)
         self.state = Path(state)
         self.outbox = Path(outbox)
@@ -76,6 +82,7 @@ class UploadOptions(object):
         self.min_bytes = min_bytes
         self.min_ratio = min_ratio
         self.env = dict(os.environ if env is None else env)
+        self.files = list(files) if files else None
 
 
 class StoreOptions(object):
@@ -156,6 +163,50 @@ def _write_evidence(outbox, rows):
     os.replace(temp, str(final))
 
 
+def _named(options, now):
+    """The files a manual upload asked for, by bare name in the source directory only."""
+    settled_before = now - options.settle_minutes * 60
+    found, ok = [], True
+    for wanted in options.files:
+        day = BACKUP_DATE.match(wanted)
+        if day:
+            stamp = re.compile(r"_{}{}{}\d{{6}}\.zip$".format(*day.groups()), re.IGNORECASE)
+            paths = [p for p in options.source.iterdir() if BACKUP_NAME.match(p.name) and stamp.search(p.name)]
+        elif os.path.basename(wanted) == wanted and BACKUP_NAME.match(wanted):
+            paths = [options.source / wanted]
+        else:
+            paths = []
+        paths = [p for p in paths if p.is_file()]
+        if not paths:
+            log("upload.not_found", file=os.path.basename(wanted))
+            ok = False
+        for path in paths:
+            info = path.stat()
+            if info.st_mtime > settled_before:
+                log("upload.not_settled", file=path.name, settle_minutes=options.settle_minutes)
+                ok = False
+                continue
+            found.append((info.st_mtime, path, info.st_size))
+    return sorted(found), ok
+
+
+@contextlib.contextmanager
+def upload_lock(state_path):
+    """Yields True when this run holds the upload lock, False when another run has it."""
+    lock_path = Path(str(state_path) + ".lock")
+    lock_path.parent.mkdir(parents=True, exist_ok=True)
+    with open(str(lock_path), "a") as handle:
+        try:
+            fcntl.flock(handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError:
+            yield False
+            return
+        try:
+            yield True
+        finally:
+            fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
+
+
 def _candidates(options, now):
     settled_before = now - options.settle_minutes * 60
     oldest = now - options.lookback_days * 86400
@@ -203,14 +254,27 @@ def _sftp(options, local, sidecar, name):
 
 
 def upload(options, now=None):
-    now = time.time() if now is None else now
+    with upload_lock(options.state) as held:
+        if not held:
+            log("upload.busy", message="another upload is running; try again when it finishes")
+            return 1
+        return _upload(options, time.time() if now is None else now)
+
+
+def _upload(options, now):
     state = _load_state(options.state)
     rows = []
     status = 0
-    for mtime, path, size in _candidates(options, now):
+    if options.files:
+        candidates, ok = _named(options, now)
+        status = 0 if ok else 1
+    else:
+        candidates = _candidates(options, now)
+    for mtime, path, size in candidates:
         name = path.name
-        if name in state["uploaded"] or name in state["rejected"]:
+        if not options.files and (name in state["uploaded"] or name in state["rejected"]):
             continue
+        state["rejected"].pop(name, None)
         baseline = _baseline(state)
         floor = max(options.min_bytes, int(baseline * options.min_ratio) if baseline else 0)
         if size < floor:
@@ -514,6 +578,9 @@ def main(argv=None):
     up.add_argument("--lookback-days", type=int, default=2)
     up.add_argument("--min-gib", type=float, default=1.0)
     up.add_argument("--min-ratio", type=float, default=0.5)
+    up.add_argument("--file", action="append", dest="files", metavar="NAME",
+                    help="manual upload: send this file (or the backup of this YYYY-MM-DD) from --source now, "
+                         "even if old or sent before (repeatable)")
     st = sub.add_parser("store", help="GDCC VM: verify uploads, move them to the store, prune when full")
     st.add_argument("--inbox", required=True)
     st.add_argument("--store", required=True)
@@ -531,7 +598,7 @@ def main(argv=None):
     if args.command == "upload":
         return upload(UploadOptions(args.source, args.state, args.outbox, args.destination, args.key,
                                     args.settle_minutes, args.lookback_days, int(args.min_gib * 1024 ** 3),
-                                    args.min_ratio))
+                                    args.min_ratio, files=args.files))
     if args.command == "store":
         for path in (args.inbox, args.store):
             if not os.path.isdir(path):

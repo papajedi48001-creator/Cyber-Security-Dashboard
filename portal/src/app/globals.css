@@ -329,10 +329,18 @@ table.files tbody tr:hover { background: var(--teal-wash); }
 .kebab .menu { position: absolute; right: 0; top: 44px; z-index: 5; width: 340px; text-align: left; background: var(--paper); border: 1px solid var(--rule-strong); border-radius: var(--radius); padding: 14px; box-shadow: 0 6px 18px rgba(11, 59, 58, 0.18); }
 .menu-title { font-weight: 600; overflow-wrap: anywhere; margin-bottom: 2px; }
 .menu-action { font-weight: 600; color: var(--red); margin: 8px 0 0; }
+.menu-action-neutral { font-weight: 600; color: var(--teal); margin: 8px 0 0; }
+.manual-upload { border-top: 1px solid var(--rule); margin-top: 12px; padding-top: 4px; }
+.manual-upload p { margin: 6px 0 2px; }
+.manual-upload pre { margin: 0; padding: 6px 8px; background: var(--teal-wash); border-radius: var(--radius); white-space: pre-wrap; overflow-wrap: anywhere; font-size: 12px; user-select: all; }
+.day { position: relative; }
+.day-upload > summary { cursor: pointer; color: var(--teal); font-size: var(--fs-small); text-decoration: underline; }
+.day-upload .menu { position: absolute; left: 0; top: 100%; z-index: 5; width: 340px; background: var(--paper); border: 1px solid var(--rule-strong); border-radius: var(--radius); padding: 10px 14px; box-shadow: 0 6px 18px rgba(11, 59, 58, 0.18); }
+.day-upload .manual-upload { border-top: 0; margin-top: 0; }
 .storage { display: grid; grid-template-columns: minmax(240px, 360px) 1fr; gap: 16px; align-items: center; padding: 14px 20px; border-top: 1px solid var(--rule); }
 .storage .meter { margin: 6px 0; max-width: none; }
 @media (max-width: 900px) {
   .browser .table-wrap { overflow-x: auto; }
-  .kebab .menu { position: static; width: auto; margin-top: 8px; }
+  .kebab .menu, .day-upload .menu { position: static; width: auto; margin-top: 8px; }
   .storage { grid-template-columns: 1fr; }
 }

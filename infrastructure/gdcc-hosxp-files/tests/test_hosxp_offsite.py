@@ -180,6 +180,72 @@ class UploadTestCase(unittest.TestCase):
         self.assertEqual(self.run_upload(), 0)
         self.assertTrue((self.remote / "inbox" / "MySQL_backup_a_20261126000103.ZIP").exists())
 
+    def test_manual_upload_sends_one_named_file_older_than_the_lookback(self):
+        old = make_zip(self.source, "MySQL_backup_a_20261120000103.ZIP", 2048, 6 * 24 * 60)
+        make_zip(self.source, "MySQL_backup_a_20261126000103.ZIP", 2048, 90)
+        self.assertEqual(self.run_upload(files=[old.name]), 0)
+        self.assertEqual(sorted(p.name for p in (self.remote / "inbox").iterdir()), [old.name, old.name + ".sha256"])
+        self.assertIn(old.name, json.loads(self.state.read_text())["uploaded"])
+        self.assertRegex(self.evidence()[1], r"^hosxp-daily-zip,SUCCESS,")
+
+    def test_manual_upload_sends_again_a_file_already_sent(self):
+        path = make_zip(self.source, "MySQL_backup_a_20261126000103.ZIP", 2048, 90)
+        self.run_upload()
+        (self.remote / "inbox" / path.name).unlink()
+        self.assertEqual(self.run_upload(files=[path.name]), 0)
+        self.assertTrue((self.remote / "inbox" / path.name).exists())
+
+    def test_manual_upload_retries_a_rejected_file_but_still_checks_it(self):
+        path = make_zip(self.source, "MySQL_backup_a_20261126000103.ZIP", 4096, 90, complete=False)
+        self.assertEqual(self.run_upload(), 1)
+        make_zip(self.source, path.name, 4096, 90)  # the backup was re-run and is whole now
+        self.assertEqual(self.run_upload(files=[path.name]), 0)
+        self.assertTrue((self.remote / "inbox" / path.name).exists())
+        broken = make_zip(self.source, "MySQL_backup_a_20261125000103.ZIP", 4096, 90, complete=False)
+        self.assertEqual(self.run_upload(files=[broken.name]), 1)
+        self.assertFalse((self.remote / "inbox" / broken.name).exists())
+
+    def test_manual_upload_refuses_paths_other_names_and_missing_files(self):
+        make_zip(self.source, "MySQL_backup_a_20261126000103.ZIP", 2048, 90)
+        for name in ("../MySQL_backup_a_20261126000103.ZIP", "/etc/passwd", "patient.sql",
+                     "MySQL_backup_a_20261127000103.ZIP"):
+            self.assertEqual(self.run_upload(files=[name]), 1, name)
+        self.assertEqual(list((self.remote / "inbox").iterdir()), [])
+        self.assertFalse(self.log.exists())
+
+    def test_manual_upload_by_backup_date_sends_that_days_file(self):
+        day = make_zip(self.source, "MySQL_backup_a_20261120000103.ZIP", 2048, 6 * 24 * 60)
+        make_zip(self.source, "MySQL_backup_a_20261121000103.ZIP", 2048, 5 * 24 * 60)
+        self.assertEqual(self.run_upload(files=["2026-11-20"]), 0)
+        self.assertEqual(sorted(p.name for p in (self.remote / "inbox").iterdir()), [day.name, day.name + ".sha256"])
+        self.assertEqual(self.run_upload(files=["2026-11-19"]), 1)
+
+    def test_manual_upload_waits_for_a_file_still_being_written(self):
+        path = make_zip(self.source, "MySQL_backup_a_20261126000103.ZIP", 2048, 5)
+        self.assertEqual(self.run_upload(files=[path.name]), 1)
+        self.assertEqual(list((self.remote / "inbox").iterdir()), [])
+
+    def test_a_second_run_waits_while_another_holds_the_lock(self):
+        make_zip(self.source, "MySQL_backup_a_20261126000103.ZIP", 2048, 90)
+        with ho.upload_lock(self.state) as held:
+            self.assertTrue(held)
+            self.assertEqual(self.run_upload(), 1)
+        self.assertEqual(list((self.remote / "inbox").iterdir()), [])
+        self.assertEqual(self.run_upload(), 0)
+
+    def test_cli_accepts_file_for_a_manual_upload(self):
+        path = make_zip(self.source, "MySQL_backup_a_20261120000103.ZIP", 2048, 6 * 24 * 60)
+        old_path = os.environ["PATH"]
+        os.environ.update(PATH=self.env["PATH"], FAKE_SFTP_ROOT=str(self.remote), FAKE_SFTP_LOG=str(self.log))
+        try:
+            code = ho.main(["upload", "--source", str(self.source), "--state", str(self.state), "--outbox",
+                            str(self.outbox), "--destination", "hosxp-upload@gdcc.example", "--key", "/k",
+                            "--min-gib", "0", "--file", path.name])
+        finally:
+            os.environ["PATH"] = old_path
+        self.assertEqual(code, 0)
+        self.assertTrue((self.remote / "inbox" / path.name).exists())
+
     def test_error_detail_never_contains_the_destination(self):
         detail = ho.redact("ssh: connect to host gdcc.example port 22: timed out for hosxp-upload@gdcc.example", "hosxp-upload@gdcc.example")
         self.assertNotIn("gdcc.example", detail)
