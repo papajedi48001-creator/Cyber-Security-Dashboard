@@ -1,7 +1,8 @@
 import Link from "next/link";
 import { ModuleHeader } from "@/components/ModuleHeader";
 import { can } from "@/lib/auth/authorize";
-import { BACKUP_FEATURES } from "@/lib/backups/service";
+import { readFilesStatus } from "@/lib/backup-files/exchange";
+import { evaluateFilesStatus, type FilesView } from "@/lib/backup-files/status";
 import type { BackupHealth, BackupJobStatus } from "@/lib/backups/status";
 import { formatBangkok } from "@/lib/format";
 import { getModule, isModuleEnabled } from "@/lib/modules/registry";
@@ -9,6 +10,7 @@ import { MAX_HEALTHY_LAG_SECONDS, replicaView, type ReplicaViewState } from "@/l
 import { getServices } from "@/lib/server/context";
 import { requireModulePage } from "@/lib/server/session";
 import { backupsTriage } from "@/lib/ui/triage";
+import { BACKUP_TABS, TABS } from "./tabs";
 import { createJobAction, importReportAction, recordEvidenceAction, recordVerificationAction } from "./actions";
 
 const HEALTH: Record<BackupHealth, { text: string; className: string }> = {
@@ -28,16 +30,16 @@ const REPLICA: Record<ReplicaViewState, { text: string; className: string }> = {
   not_configured: { text: "ยังไม่ได้ตั้งค่า", className: "state-warn" },
 };
 
-/** Capacity pruning policy on the GDCC Backup VM (ADR 0009); changed only by a hospital-approved request. */
+/** Capacity pruning policy on the GDCC Backup VM (ADR 0009), used until the VM reports its own values. */
 const PRUNING = { startPercent: 75, stopPercent: 65, keepGoodHosxpFiles: 7, minAgeDays: 7, maxPerRunPercent: 20 };
 
-const TABS = [
-  { id: "overview", label: "ภาพรวม" },
-  { id: "history", label: "ประวัติการอัปโหลด" },
-  { id: "pruning", label: "การลบตามพื้นที่" },
-  { id: "replica", label: "ฐานสำเนา" },
-  { id: "record", label: "บันทึกข้อมูล" },
-] as const;
+/** The GDCC file report (when configured) carries the volume and the files the VM pruned. */
+async function gdccView(): Promise<FilesView> {
+  const { config } = getServices();
+  return evaluateFilesStatus(config.gdccFiles ? await readFilesStatus(config.gdccFiles.statusPath) : null, new Date());
+}
+
+
 type Tab = (typeof TABS)[number]["id"];
 
 const gb = (bytes: number | null) => (bytes === null ? "-" : `${(bytes / 1024 ** 3).toFixed(1)} GB`);
@@ -72,16 +74,16 @@ export default async function BackupsPage({
         name={getModule("cloud-backup").name}
         lead="แสดงผลตามที่ระบบ backup รายงาน การ backup สำเร็จไม่ได้แปลว่ากู้คืนได้ ต้องมีผลทดสอบกู้คืนแยกต่างหาก"
         triage={triage}
-        tabs={[...TABS]}
+        tabs={BACKUP_TABS}
         current={tab}
         basePath="/backups"
       />
       {params.error && <p className="error" role="alert">{params.error}</p>}
       {params.notice && <p className="state-ok" role="status">{params.notice}</p>}
 
-      {tab === "overview" && <Overview statuses={statuses} />}
+      {tab === "overview" && <Overview statuses={statuses} view={await gdccView()} />}
       {tab === "history" && <History session={session} job={params.job} jobs={statuses.map((s) => s.job.name)} />}
-      {tab === "pruning" && <Pruning />}
+      {tab === "pruning" && <Pruning view={await gdccView()} />}
       {tab === "replica" && <Replicas />}
       {tab === "record" && (
         <>
@@ -144,35 +146,59 @@ export default async function BackupsPage({
       )}
 
       <p className="muted small" style={{ marginTop: 16 }}>
-        โมดูลนี้ดูได้อย่างเดียว ไม่มีปุ่มกู้คืน สั่งสำรอง หรือลบไฟล์ การจัดการไฟล์ backup (ค้นหา เก็บถาวร ทำลาย){" "}
-        {BACKUP_FEATURES.lifecycleRequests ? "เปิดใช้" : "ยังไม่เปิดใช้ในระยะนี้"} ต้องผ่านคำขอ การอนุมัติ และ Backup Deletion Hold
+        โมดูลนี้ไม่มีปุ่มกู้คืน สั่งสำรอง หรือลบไฟล์ทันที การทำลายไฟล์ backup HOSxP บน GDCC ทำได้เฉพาะผ่าน{" "}
+        <Link href="/backups/files">คำขอจัดการไฟล์</Link> ที่มีผู้อนุมัติและช่วงพักรอ Backup Deletion Hold
       </p>
     </>
   );
 }
 
-function StorageCard() {
-  // The Backup VM's disk report is not ingested yet (ADR 0009 run reports), so this waits rather than guess.
+function StorageCard({ view }: { view: FilesView }) {
+  const volume = view.volume;
+  const start = volume?.maxUsePercent ?? PRUNING.startPercent;
+  const marks = (
+    <>
+      <div className="mark" style={{ left: `${PRUNING.stopPercent}%` }}><span>หยุดลบ {PRUNING.stopPercent}%</span></div>
+      <div className="mark" style={{ left: `${start}%` }}><span>เริ่มลบ {start}%</span></div>
+    </>
+  );
+  if (!volume) {
+    return (
+      <div className="card">
+        <h2>พื้นที่บน Backup VM</h2>
+        <p className="big-num muted">รอข้อมูล</p>
+        <div className="meter" role="img" aria-label="ยังไม่มีข้อมูลพื้นที่">{marks}</div>
+        <p className="muted small">จะแสดงเมื่อ GDCC ส่งรายงานไฟล์และพื้นที่เข้ามา ไม่แสดงเป็น 0% หรือปกติระหว่างรอ</p>
+      </div>
+    );
+  }
+  const stale = view.state !== "fresh";
   return (
     <div className="card">
       <h2>พื้นที่บน Backup VM</h2>
-      <p className="big-num muted">รอข้อมูล</p>
-      <div className="meter" role="img" aria-label="ยังไม่มีข้อมูลพื้นที่">
-        <div className="mark" style={{ left: `${PRUNING.stopPercent}%` }}><span>หยุดลบ {PRUNING.stopPercent}%</span></div>
-        <div className="mark" style={{ left: `${PRUNING.startPercent}%` }}><span>เริ่มลบ {PRUNING.startPercent}%</span></div>
+      <p className="row" style={{ alignItems: "baseline" }}>
+        <span className={`big-num${stale ? " muted" : ""}`}>{volume.usedPercent}%</span>
+        <span className="muted">{gb(volume.usedBytes)} จาก {gb(volume.totalBytes)}</span>
+        {stale && <span className="pill waiting">ข้อมูลเก่า</span>}
+      </p>
+      <div className="meter" role="img" aria-label={`ใช้พื้นที่ ${volume.usedPercent}%`}>
+        <div className="fill" style={{ width: `${Math.min(100, volume.usedPercent)}%`, opacity: stale ? 0.4 : 1 }} />
+        {marks}
       </div>
-      <p className="muted small">จะแสดงเมื่อ Backup VM ที่ GDCC ส่งรายงานพื้นที่เข้ามา ไม่แสดงเป็น 0% หรือปกติระหว่างรอ</p>
+      <p className="muted small">
+        รายงานเมื่อ {formatBangkok(view.generatedAt)} · เก็บไฟล์ HOSxP ล่าสุดอย่างน้อย {view.keepMin} ไฟล์ · <Link href="/backups/files">ดูไฟล์</Link>
+      </p>
     </div>
   );
 }
 
-function Overview({ statuses }: { statuses: BackupJobStatus[] }) {
+function Overview({ statuses, view }: { statuses: BackupJobStatus[]; view: FilesView }) {
   const problems = statuses.filter((s) => s.health !== "ok");
   const unverified = statuses.filter((s) => s.health === "ok" && s.recovery !== "verified");
   return (
     <>
       <div className="split">
-        <StorageCard />
+        <StorageCard view={view} />
         <div className="card">
           <h2>ต้องดู</h2>
           {statuses.length === 0 && <p className="muted">ยังไม่มีงาน backup ที่ติดตาม จึงยังไม่ทราบสถานะ</p>}
@@ -274,24 +300,37 @@ async function History({ session, job, jobs }: { session: Awaited<ReturnType<typ
   );
 }
 
-function Pruning() {
+function Pruning({ view }: { view: FilesView }) {
   return (
     <div className="split">
       <div className="card">
         <h2>นโยบายการลบตามพื้นที่</h2>
         <dl className="kv">
-          <dt>เริ่มลบเมื่อพื้นที่ถึง</dt><dd>{PRUNING.startPercent}% (รวมที่เผื่อไฟล์ HOSxP ถัดไป)</dd>
+          <dt>เริ่มลบเมื่อพื้นที่ถึง</dt><dd>{view.volume?.maxUsePercent ?? PRUNING.startPercent}% (รวมที่เผื่อไฟล์ HOSxP ถัดไป)</dd>
           <dt>ลบจนเหลือ</dt><dd>{PRUNING.stopPercent}%</dd>
-          <dt>เก็บไฟล์ HOSxP ที่ดีอย่างน้อย</dt><dd>{PRUNING.keepGoodHosxpFiles} ไฟล์ล่าสุด</dd>
+          <dt>เก็บไฟล์ HOSxP ที่ดีอย่างน้อย</dt><dd>{view.keepMin || PRUNING.keepGoodHosxpFiles} ไฟล์ล่าสุด</dd>
           <dt>ไม่ลบไฟล์อายุน้อยกว่า</dt><dd>{PRUNING.minAgeDays} วัน</dd>
           <dt>ลบได้มากสุดต่อรอบ</dt><dd>{PRUNING.maxPerRunPercent}% ของพื้นที่ที่ใช้</dd>
         </dl>
-        <p className="muted small">การลบทำบน Backup VM เอง ค่าเหล่านี้เปลี่ยนได้ผ่านคำขอที่โรงพยาบาลอนุมัติเท่านั้น Portal ไม่มีปุ่มลบไฟล์</p>
+        <p className="muted small">การลบทำบน Backup VM เอง ค่าเหล่านี้เปลี่ยนได้ผ่านคำขอที่โรงพยาบาลอนุมัติเท่านั้น</p>
       </div>
-      <StorageCard />
-      <div className="card">
+      <StorageCard view={view} />
+      <div className="card table-wrap">
         <h2>ไฟล์ที่ระบบลบแล้ว</h2>
-        <p className="muted">รอข้อมูล: จะแสดงเมื่อ Backup VM ส่งรายงานการลบเข้ามา</p>
+        {view.state === "unavailable" ? (
+          <p className="muted">รอข้อมูล: จะแสดงเมื่อ GDCC ส่งรายงานเข้ามา</p>
+        ) : view.pruned.length === 0 ? (
+          <p className="muted">ยังไม่มีการลบตามพื้นที่{view.state !== "fresh" && " (ข้อมูลเก่า)"}</p>
+        ) : (
+          <table>
+            <thead><tr><th>เวลา</th><th>ไฟล์</th></tr></thead>
+            <tbody>
+              {view.pruned.map((p) => (
+                <tr key={`${p.file}-${p.at.toISOString()}`}><td>{formatBangkok(p.at)}</td><td><code>{p.file}</code></td></tr>
+              ))}
+            </tbody>
+          </table>
+        )}
       </div>
     </div>
   );

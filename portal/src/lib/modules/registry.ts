@@ -1,4 +1,4 @@
-// Module registry (ADR 0011): one entry per feature area of the Waritchaphum
+// Module registry (ADR 0014): one entry per feature area of the Waritchaphum
 // Security Dashboard. It drives navigation, the overview, module enablement and
 // the per-role permission matrix, which is fixed in code and reviewed at UAT.
 
@@ -184,6 +184,7 @@ const CYCLE_MODULES: Record<string, ModuleId> = {
   ports: "port-exposure",
   cloudflare_waf: "cloud-waf",
   backup_inbox: "cloud-backup",
+  backup_files: "cloud-backup",
   // GDCC replica connection checks (ADR 0009, ADR 0010) are shown on the Backup page.
   replica: "cloud-backup",
 };

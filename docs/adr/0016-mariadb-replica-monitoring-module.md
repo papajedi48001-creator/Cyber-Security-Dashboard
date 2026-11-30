@@ -20,7 +20,7 @@ The hospital approved the clickable prototype the same day.
 
 ## Decision
 
-- **Replica pair.** A pair is configured in the module. It records the master and replica hosts and ports, how the replica reaches the master (internal network or SSH tunnel), the replication filter (for example `hos.%`), whether TLS is required, and the collection method. The reporter account's password is stored as a core connector credential (ADR 0011).
+- **Replica pair.** A pair is configured in the module. It records the master and replica hosts and ports, how the replica reaches the master (internal network or SSH tunnel), the replication filter (for example `hos.%`), whether TLS is required, and the collection method. The reporter account's password is stored as a core connector credential (ADR 0014).
 - **Replica Status Report.** Each reporter sends a `db-replica-report/v1` report. Status is reported every 10 seconds and sizes every 5 minutes. The report contains:
   - IO and SQL thread state;
   - `Seconds_Behind_Master`;

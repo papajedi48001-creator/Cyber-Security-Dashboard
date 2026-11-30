@@ -5,7 +5,7 @@ import { NavLinks, type NavGroup } from "./NavLinks";
 
 export const PRODUCT_NAME = "Waritchaphum Security Dashboard";
 
-/** System Settings pages (ADR 0011), shown to Security Administrators only. */
+/** System Settings pages (ADR 0014), shown to Security Administrators only. */
 const SETTINGS_NAV = [
   { href: "/settings/modules", label: "โมดูล" },
   { href: "/settings/users", label: "ผู้ใช้และสิทธิ์" },

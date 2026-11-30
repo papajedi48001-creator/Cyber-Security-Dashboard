@@ -117,7 +117,7 @@
   - parse `db-replica-report/v1` and reject other formats;
   - the volume % is computed over filter-matching databases only;
   - database states are matching, missing, tables missing, size differs, filtered or system;
-  - incident rules map to P1, P2 and P3 as in ADR 0013;
+  - incident rules map to P1, P2 and P3 as in ADR 0016;
   - a report older than 5 minutes renders stale;
   - lag is unknown when SQL is stopped;
   - `last_error` arrives already redacted and is truncated to 500 characters.

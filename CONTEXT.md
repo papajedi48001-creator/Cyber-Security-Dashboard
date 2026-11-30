@@ -53,11 +53,11 @@ _Avoid_: Hot Log, Backup File
 _Avoid_: Backup File, Backup Job
 
 **Backup File Management**:
-ขีดความสามารถในอนาคตสำหรับควบคุมวงจรชีวิตของไฟล์สำรองภายใต้สิทธิ์และการอนุมัติที่แยกจากการเฝ้าระวัง
+ขีดความสามารถสำหรับควบคุมวงจรชีวิตของไฟล์สำรองภายใต้สิทธิ์และการอนุมัติที่แยกจากการเฝ้าระวัง เปิดใช้แล้วเฉพาะไฟล์ backup รายวันของ HOSxP บน GDCC (ADR 0011)
 _Avoid_: Backup Evidence, การลบไฟล์โดยตรง
 
 **Backup Lifecycle Request**:
-คำขอจัดการไฟล์สำรองในอนาคต เช่น ย้ายเข้าคลัง เก็บต่อ หรือทำลาย ซึ่งต้องมีผู้เสนอ ผู้อนุมัติ สถานะ และหลักฐานการดำเนินการ
+คำขอจัดการไฟล์สำรอง เช่น ย้ายเข้าคลัง เก็บต่อ หรือทำลาย ซึ่งต้องมีผู้เสนอ ผู้อนุมัติ สถานะ และหลักฐานการดำเนินการ
 _Avoid_: คำสั่งลบไฟล์โดยตรง
 
 **Backup Deletion Hold**:
@@ -213,7 +213,7 @@ _Avoid_: Backup File, ที่เก็บ backup
 _Avoid_: Allowlist ถาวร
 
 **Waritchaphum Security Dashboard**:
-ชื่อผลิตภัณฑ์ที่ผู้ใช้เห็นของ Security Operations Portal ในเอกสารและโค้ดยังเรียกว่า Portal (ADR 0011)
+ชื่อผลิตภัณฑ์ที่ผู้ใช้เห็นของ Security Operations Portal ในเอกสารและโค้ดยังเรียกว่า Portal (ADR 0014)
 _Avoid_: Security Operations Dashboard
 
 **Module**:
@@ -229,7 +229,7 @@ _Avoid_: Module บังคับ
 _Avoid_: ค่าของแต่ละหน้า
 
 **Sign-in Provider**:
-ผู้ให้บริการยืนยันตัวตนภายนอกที่ Portal รับ ได้แก่ Provider ID และ ThaID ยืนยันตัวตนสำเร็จยังต้องมีชื่อในรายชื่อผู้มีสิทธิ์จึงเข้าได้ (ADR 0012)
+ผู้ให้บริการยืนยันตัวตนภายนอกที่ Portal รับ ได้แก่ Provider ID และ ThaID ยืนยันตัวตนสำเร็จยังต้องมีชื่อในรายชื่อผู้มีสิทธิ์จึงเข้าได้ (ADR 0015)
 _Avoid_: SSO ที่ใครก็เข้าได้
 
 **Break-Glass Account**:
@@ -237,7 +237,7 @@ _Avoid_: SSO ที่ใครก็เข้าได้
 _Avoid_: บัญชี admin ประจำวัน
 
 **Replica Pair**:
-คู่ฐานข้อมูล MariaDB master กับ replica ที่ Module MariaDB Replica เฝ้าดู พร้อมตัวกรองฐานที่ทำสำเนา (ADR 0013)
+คู่ฐานข้อมูล MariaDB master กับ replica ที่ Module MariaDB Replica เฝ้าดู พร้อมตัวกรองฐานที่ทำสำเนา (ADR 0016)
 _Avoid_: Backup, ฐานสำรอง
 
 **Replica Status Report**:

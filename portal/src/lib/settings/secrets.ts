@@ -1,4 +1,4 @@
-// Encryption at rest for connector and sign-in secrets (ADR 0011, ADR 0012).
+// Encryption at rest for connector and sign-in secrets (ADR 0014, ADR 0015).
 // AES-256-GCM with SETTINGS_ENCRYPTION_KEY from the environment; the key never
 // enters the database. Stored form: v1.<nonce>.<tag>.<ciphertext>, base64 parts.
 

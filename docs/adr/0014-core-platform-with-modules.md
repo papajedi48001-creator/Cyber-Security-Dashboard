@@ -18,7 +18,7 @@ The Portal already has several separate pages: incidents, assets, log source hea
 - **Name.** Users see the product as "Waritchaphum Security Dashboard". In code and documents the application stays the Portal (the `CONTEXT.md` term), so no code or database rename is needed.
 - **Core platform** owns everything shared, under "ตั้งค่าระบบ" (System Settings):
   - Modules: turn them on or off.
-  - Sign-in: covered by ADR 0012.
+  - Sign-in: covered by ADR 0015.
   - Users, roles and per-module permissions.
   - Notification channels (email and LINE).
   - Connectors and their credentials.
@@ -36,7 +36,7 @@ The Portal already has several separate pages: incidents, assets, log source hea
 - **Optional modules:**
   - Log Source Health, External Port Exposure, Cloudflare WAF and Duo Manual Check (existing);
   - Cloud Backup (ADR 0009);
-  - MariaDB Replica (ADR 0013);
+  - MariaDB Replica (ADR 0016);
   - proposed for later approval: Vulnerability and Patch, Configuration Compliance (Wazuh SCA), and Certificate and Domain Expiry.
 - **Turning a module off** removes it from navigation, the overview, reports and notifications, and stops its connector polling. It keeps the module's stored records, and turning it on again resumes from the last checkpoint.
 - **Overview.** The home page shows one tile per enabled module that the user may view. A module with missing or stale data shows "ข้อมูลเก่า" or "รอข้อมูล", never a healthy state or zero.
@@ -46,6 +46,6 @@ The Portal already has several separate pages: incidents, assets, log source hea
 
 - Existing pages move under the module registry. Their URLs can stay, and each gains a registry entry and a permission check through one shared helper.
 - A new table stores module enablement, and the audit log records every change to it.
-- Connector credentials move from environment-only configuration to encrypted records managed in System Settings. Environment variables remain the bootstrap for the first administrator and for the encryption key itself (ADR 0012).
+- Connector credentials move from environment-only configuration to encrypted records managed in System Settings. Environment variables remain the bootstrap for the first administrator and for the encryption key itself (ADR 0015).
 - The three existing roles stay. Per-module permissions are a fixed matrix in code, reviewed at UAT. They are not a free-form editor, which keeps role separation testable.
 - The proposed modules (Vulnerability and Patch, Configuration Compliance, Certificate and Domain Expiry) each need their own plan and approval before they are built.

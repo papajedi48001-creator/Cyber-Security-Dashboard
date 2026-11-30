@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { TRIAGE_LABELS, type Triage } from "@/lib/ui/triage";
 
-/** Module page heading (ADR 0011): breadcrumb, name, triage level and sub-tabs. */
+/** Module page heading (ADR 0014): breadcrumb, name, triage level and sub-tabs. */
 export function ModuleHeader({
   name,
   lead,
@@ -13,7 +13,7 @@ export function ModuleHeader({
   name: string;
   lead?: string;
   triage?: Triage;
-  tabs?: { id: string; label: string }[];
+  tabs?: { id: string; label: string; href?: string }[];
   current?: string;
   basePath?: string;
 }) {
@@ -32,7 +32,7 @@ export function ModuleHeader({
       {tabs && basePath && (
         <nav className="tabs" aria-label={`เมนูย่อย ${name}`}>
           {tabs.map((t) => (
-            <Link key={t.id} href={t.id === tabs[0]!.id ? basePath : `${basePath}?tab=${t.id}`} aria-current={t.id === current ? "page" : undefined}>
+            <Link key={t.id} href={t.href ?? (t.id === tabs[0]!.id ? basePath : `${basePath}?tab=${t.id}`)} aria-current={t.id === current ? "page" : undefined}>
               {t.label}
             </Link>
           ))}

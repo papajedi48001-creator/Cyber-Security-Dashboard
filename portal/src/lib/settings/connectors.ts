@@ -1,4 +1,4 @@
-// Connector settings owned by the core (ADR 0011). Targets and read-only account
+// Connector settings owned by the core (ADR 0014). Targets and read-only account
 // names are stored as records; secrets are encrypted with SETTINGS_ENCRYPTION_KEY
 // and are write-only: views carry secretSet and secretUpdatedAt, never the value.
 // Environment values seed a record once, when none exists.

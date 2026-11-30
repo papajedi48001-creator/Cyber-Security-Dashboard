@@ -54,7 +54,7 @@ export default async function OverviewPage() {
   const attention = open.filter((i) => ["breached", "due_soon"].includes(slaState(i, now)));
   const unhealthy = sources.sources.filter((s) => s.status !== "healthy");
 
-  // One tile per enabled module the role may open (ADR 0011), plus notifications from the core.
+  // One tile per enabled module the role may open (ADR 0014), plus notifications from the core.
   const triageFor: Partial<Record<ModuleId, Triage>> = {
     incidents: incidentsTriage({ open: summary.open, attention: attention.length }),
     "log-sources": sourcesTriage({ connectorFresh: sources.connector.status === "fresh", statuses: sources.sources.map((s) => s.status) }),

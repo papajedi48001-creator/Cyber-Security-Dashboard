@@ -1,7 +1,7 @@
 # Waritchaphum Security Dashboard: core platform, modules and MariaDB Replica
 
 - Date: 2026-11-24
-- Decisions: [ADR 0011](../../adr/0011-core-platform-with-modules.md), [ADR 0012](../../adr/0012-sign-in-with-provider-id-and-thaid.md), [ADR 0013](../../adr/0013-mariadb-replica-monitoring-module.md)
+- Decisions: [ADR 0014](../../adr/0014-core-platform-with-modules.md), [ADR 0015](../../adr/0015-sign-in-with-provider-id-and-thaid.md), [ADR 0016](../../adr/0016-mariadb-replica-monitoring-module.md)
 - Builds on: [the system design](./2026-10-08-waritchaphum-cyber-security-dashboard-design.md), [the cloud backup design](./2026-11-10-cloud-backup-design.md), [ADR 0010](../../adr/0010-hos-database-replica-on-gdcc.md)
 
 ## Intent
@@ -68,7 +68,7 @@ The hospital confirms this matrix at UAT.
 ## System Settings
 
 - **Modules:** turn each module on or off. Core modules are locked. Every change is audited.
-- **Sign-in (ADR 0012):**
+- **Sign-in (ADR 0015):**
   - one tab each for Provider ID and ThaID, holding the Client ID, a write-only Client secret, the redirect URI (read-only, with a copy button), endpoints, scopes, and an hcode for Provider ID;
   - a "Test connection" button;
   - a pre-enable checklist and a preview of the saved values, with the secret masked;
@@ -78,7 +78,7 @@ The hospital confirms this matrix at UAT.
 - **Connectors:** name, target, scope (always read-only), the modules using it, status with last success, and a test button. Secrets are write-only.
 - **Audit log:** append-only, covering sign-ins, refused sign-ins, setting changes and module actions.
 
-## MariaDB Replica module (ADR 0013)
+## MariaDB Replica module (ADR 0016)
 
 **Tabs:** ภาพรวม, ตั้งค่าคู่ server (Security Administrator only) and เกณฑ์แจ้งเตือน.
 
