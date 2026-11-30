@@ -10,3 +10,5 @@
 | `vm-seed-load.sh` | VM | ตรวจ SHA-256 โหลดข้อมูล ตั้ง `gtid_slave_pos` ตั้งให้ connection `hosxp` ข้ามตาราง `hos.replicate_log%` (ถาวรใน `/etc/my.cnf.d/hosxp-replica.cnf`) แล้วเริ่ม connection `hosxp` |
 
 ซ้อมกับ MariaDB 10.11 สองตัวในเครื่องทดสอบแล้ว (27/11/2569): ภาษาไทย tis620 และ blob ถูกต้อง, ตาราง `replicate_log%` ไม่ถูกคัดลอกทั้งใน dump และหลัง dump, ไล่ข้อมูลหลัง dump ทัน; tunnel รับเฉพาะพอร์ต 3317 ปฏิเสธพอร์ตอื่น คำสั่ง shell และ -L
+
+> หมายเหตุ: HOSxP ใช้ `gtid_domain_id=0` ถ้าจะเพิ่ม replication ของฐานอื่น (เช่น Portal) บน VM เดียวกัน ฐานต้นทางนั้นต้องตั้ง `gtid_domain_id` ไม่ใช่ 0 และต้องไม่ใช้ `SET GLOBAL gtid_slave_pos` ทับทั้งค่า (ให้ตั้งเฉพาะ domain ของตัวเอง) ไม่งั้นตำแหน่งของ connection `hosxp` จะเสีย
