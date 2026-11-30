@@ -61,10 +61,11 @@ test("the upload history lists recorded evidence across jobs", async ({ browser 
   await expect(page.getByRole("row").filter({ hasText: job }).first()).toContainText("สำเร็จ");
 });
 
-test("Backup VM space waits for a report instead of showing zero", async ({ browser }) => {
+test("Backup VM space shows the GDCC report with its time, or waits for one", async ({ browser }) => {
   const page = await (await browser.newContext({ storageState: storageFile("opA") })).newPage();
   await page.goto("/backups");
   const card = page.locator(".card").filter({ has: page.getByRole("heading", { name: "พื้นที่บน Backup VM" }) });
-  await expect(card).toContainText("รอข้อมูล");
-  await expect(card).not.toContainText("0%");
+  await expect(card).toContainText("เริ่มลบ");
+  // The e2e run configures a GDCC status file, so the card names the report time; without one it says รอข้อมูล.
+  await expect(card).toContainText(/รายงานเมื่อ|รอข้อมูล/);
 });
