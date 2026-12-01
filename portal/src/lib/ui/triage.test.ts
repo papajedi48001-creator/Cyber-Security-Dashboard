@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   backupsTriage,
   duoTriage,
+  gdccFilesTriage,
   incidentsTriage,
   notificationsTriage,
   replicasTriage,
@@ -127,5 +128,43 @@ describe("replicasTriage", () => {
     const t = replicasTriage([{ subject: hosxp, state: "healthy" }]);
     expect(t.level).toBe("ok");
     expect(t.text).toContain("HOSxP");
+  });
+});
+
+describe("gdccFilesTriage", () => {
+  const file = (backupDate: string, checksum: "verified" | "missing" = "verified") => ({ backupDate, checksum, small: false });
+  const fresh = {
+    configured: true,
+    state: "fresh" as const,
+    files: [file("2026-11-27"), file("2026-11-26")],
+    days: [
+      { date: "2026-11-27", state: "present" as const },
+      { date: "2026-11-26", state: "present" as const },
+    ],
+    volume: { usedPercent: 42.5, level: "ok" as const },
+  };
+  it("is unknown when the GDCC status is not set up, missing or old", () => {
+    expect(gdccFilesTriage({ ...fresh, configured: false }).level).toBe("unknown");
+    expect(gdccFilesTriage({ ...fresh, state: "unavailable", files: [], days: [], volume: null }).level).toBe("unknown");
+    const stale = gdccFilesTriage({ ...fresh, state: "stale" });
+    expect(stale.level).toBe("unknown");
+    expect(stale.text).toContain("30 นาที");
+  });
+  it("asks for action when there is no file or a past day is missing", () => {
+    expect(gdccFilesTriage({ ...fresh, files: [], days: [] }).level).toBe("act");
+    const missing = gdccFilesTriage({ ...fresh, days: [...fresh.days, { date: "2026-11-25", state: "missing" }] });
+    expect(missing.level).toBe("act");
+    expect(missing.text).toContain("2026-11-25");
+  });
+  it("asks for a check when the latest checksum is missing, a file is small or the disk is filling", () => {
+    expect(gdccFilesTriage({ ...fresh, files: [file("2026-11-27", "missing"), file("2026-11-26")] }).level).toBe("check");
+    expect(gdccFilesTriage({ ...fresh, files: [{ ...file("2026-11-27"), small: true }] }).level).toBe("check");
+    expect(gdccFilesTriage({ ...fresh, volume: { usedPercent: 80, level: "expand" } }).level).toBe("check");
+  });
+  it("is ok with today's file still pending, naming the latest date and disk use", () => {
+    const t = gdccFilesTriage({ ...fresh, days: [{ date: "2026-11-28", state: "pending" }, ...fresh.days] });
+    expect(t.level).toBe("ok");
+    expect(t.text).toContain("2026-11-27");
+    expect(t.text).toContain("42.5%");
   });
 });

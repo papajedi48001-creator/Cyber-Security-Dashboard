@@ -102,3 +102,34 @@ export function replicasTriage(
   if (unknown) return { level: "unknown", text: `ไม่มีผลตรวจล่าสุด: ${unknown}` };
   return { level: "ok", text: `ทำงานปกติ: ${names(["healthy"])}` };
 }
+
+/**
+ * HOSxP daily backup files on GDCC (ADR 0011), from the store job's status report. A missing or
+ * old report (30 minutes) is unknown, never ok. Files are newest first.
+ */
+export function gdccFilesTriage({
+  configured,
+  state,
+  files,
+  days,
+  volume,
+}: {
+  configured: boolean;
+  state: "fresh" | "stale" | "unavailable";
+  files: { backupDate: string; checksum: "verified" | "missing"; small: boolean }[];
+  days: { date: string; state: "present" | "missing" | "pending" }[];
+  volume: { usedPercent: number; level: "ok" | "expand" | "pruning" } | null;
+}): Triage {
+  if (!configured) return { level: "unknown", text: "ยังไม่ได้ตั้งค่ารับสถานะไฟล์จาก GDCC" };
+  if (state === "unavailable") return { level: "unknown", text: "ยังไม่มีรายงานสถานะไฟล์จาก GDCC" };
+  if (state === "stale") return { level: "unknown", text: "รายงานจาก GDCC เก่ากว่า 30 นาที" };
+  const latest = files[0];
+  if (!latest) return { level: "act", text: "ไม่พบไฟล์ backup บน GDCC" };
+  const missing = days.filter((d) => d.state === "missing").map((d) => d.date);
+  if (missing.length) return { level: "act", text: `ขาดไฟล์ ${missing.length} วัน: ${missing.slice(0, 3).join(", ")}` };
+  const disk = volume ? ` · ใช้พื้นที่ ${volume.usedPercent}%` : "";
+  if (latest.checksum !== "verified") return { level: "check", text: `ไฟล์ล่าสุด ${latest.backupDate} ยังไม่มี checksum${disk}` };
+  if (files.some((f) => f.small)) return { level: "check", text: `มีไฟล์ขนาดเล็กผิดปกติ · ล่าสุด ${latest.backupDate}${disk}` };
+  if (volume && volume.level !== "ok") return { level: "check", text: `พื้นที่ใกล้เต็ม${disk} · ล่าสุด ${latest.backupDate}` };
+  return { level: "ok", text: `ล่าสุด ${latest.backupDate} checksum ผ่าน${disk}` };
+}

@@ -11,9 +11,12 @@ import { getServices } from "@/lib/server/context";
 import { requirePageSession } from "@/lib/server/session";
 import { getSourceOverview } from "@/lib/sources";
 import { replicaView } from "@/lib/replica/status";
+import { readFilesStatus } from "@/lib/backup-files/exchange";
+import { evaluateFilesStatus } from "@/lib/backup-files/status";
 import {
   backupsTriage,
   duoTriage,
+  gdccFilesTriage,
   incidentsTriage,
   notificationsTriage,
   portsTriage,
@@ -57,6 +60,9 @@ export default async function OverviewPage() {
       state: replicaView(r.configured ? await r.store.latest() : null, r.configured, now).state,
     })),
   );
+  // HOSxP backup files on GDCC (ADR 0011): read-only status report; missing or old shows as unknown.
+  const gdccFiles = evaluateFilesStatus(config.gdccFiles ? await readFilesStatus(config.gdccFiles.statusPath) : null, now);
+  const gdccTriage = gdccFilesTriage({ configured: Boolean(config.gdccFiles), ...gdccFiles });
   const backupProblems = backupStatus.filter((b) => b.health !== "ok");
   const unverified = backupStatus.filter((b) => b.recovery !== "verified").length;
   const summary = await loadSummary(prisma, sources.sources, now);
@@ -80,7 +86,7 @@ export default async function OverviewPage() {
       const tiles = triage ? [{ href: m.href, name: m.name, triage }] : [];
       // The replica checks belong to the Backup module (its worker cycle and page tab).
       if (m.id === "cloud-backup")
-        tiles.push({ href: "/backups?tab=replica", name: "ฐานสำเนาที่ GDCC (Replica)", triage: replicasTriage(replicaStates) });
+        tiles.push({ href: "/backups/files", name: "ไฟล์ Backup HOSxP ที่ GDCC", triage: gdccTriage }, { href: "/backups?tab=replica", name: "ฐานสำเนาที่ GDCC (Replica)", triage: replicasTriage(replicaStates) });
       return tiles;
     }),
     {
@@ -178,6 +184,10 @@ export default async function OverviewPage() {
             </ul>
           )}
           {unverified > 0 && <p className="state-warn">ยังไม่ยืนยันการกู้คืน {unverified} งาน</p>}
+          <p className={gdccTriage.level === "ok" ? "state-ok" : gdccTriage.level === "act" ? "state-bad" : "state-warn"}>
+            ไฟล์ HOSxP ที่ GDCC: {gdccTriage.text}
+            {gdccFiles.generatedAt && <span className="muted"> (รายงานเมื่อ {formatBangkok(gdccFiles.generatedAt)})</span>}
+          </p>
           <Link href="/backups">ดูทั้งหมด</Link>
         </div>
 
