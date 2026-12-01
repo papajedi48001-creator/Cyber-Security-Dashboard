@@ -57,6 +57,28 @@ export function backupsTriage({
   return { level: "ok", text: `สำรองตามรอบและทดสอบกู้คืนแล้ว ${healths.length} งาน` };
 }
 
+const SEVERITY: Record<TriageLevel, number> = { act: 0, check: 1, unknown: 2, ok: 3 };
+
+/**
+ * The Backup module tile: the worst of the backup sources in use. Tracked jobs count only when
+ * there are any; with nothing reporting at all the tile stays unknown, never calm.
+ */
+export function backupModuleTriage({
+  jobsTracked,
+  jobs,
+  parts,
+}: {
+  jobsTracked: number;
+  jobs: Triage;
+  parts: { name: string; triage: Triage }[];
+}): Triage {
+  const inUse = [...(jobsTracked > 0 ? [{ name: "งาน backup", triage: jobs }] : []), ...parts];
+  if (inUse.length === 0) return { level: "unknown", text: "ยังไม่มีข้อมูล backup" };
+  const worst = inUse.reduce((a, b) => (SEVERITY[b.triage.level] < SEVERITY[a.triage.level] ? b : a));
+  if (worst.triage.level === "ok") return { level: "ok", text: `ปกติ: ${inUse.map((p) => p.name).join(", ")}` };
+  return { level: worst.triage.level, text: `${worst.name}: ${worst.triage.text}` };
+}
+
 export function portsTriage({
   scanStatus,
   openExposures,

@@ -14,6 +14,7 @@ import { replicaView } from "@/lib/replica/status";
 import { readFilesStatus } from "@/lib/backup-files/exchange";
 import { evaluateFilesStatus } from "@/lib/backup-files/status";
 import {
+  backupModuleTriage,
   backupsTriage,
   duoTriage,
   gdccFilesTriage,
@@ -73,7 +74,15 @@ export default async function OverviewPage() {
   const triageFor: Partial<Record<ModuleId, Triage>> = {
     incidents: incidentsTriage({ open: summary.open, attention: attention.length }),
     "log-sources": sourcesTriage({ connectorFresh: sources.connector.status === "fresh", statuses: sources.sources.map((s) => s.status) }),
-    "cloud-backup": backupsTriage({ healths: backupStatus.map((b) => b.health), unverified }),
+    // Roll-up of every backup source in use; tracked jobs count only when there are any.
+    "cloud-backup": backupModuleTriage({
+      jobsTracked: backupStatus.length,
+      jobs: backupsTriage({ healths: backupStatus.map((b) => b.health), unverified }),
+      parts: [
+        ...(config.gdccFiles ? [{ name: "ไฟล์ HOSxP ที่ GDCC", triage: gdccTriage }] : []),
+        ...(replicaStates.length ? [{ name: "Replica", triage: replicasTriage(replicaStates) }] : []),
+      ],
+    }),
     "db-replica": { level: "unknown", text: "ยังไม่มีรายงานจาก Replica Reporter" },
     "port-exposure": portsTriage({ scanStatus: portSnap.scan.status, openExposures: openExposures.length }),
     "cloud-waf": wafTriage({ status: wafSummary.status }),

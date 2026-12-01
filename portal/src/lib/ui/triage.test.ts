@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  backupModuleTriage,
   backupsTriage,
   duoTriage,
   gdccFilesTriage,
@@ -62,6 +63,34 @@ describe("backupsTriage", () => {
   });
   it("is calm when every job is on schedule and recovery is verified", () => {
     expect(backupsTriage({ healths: ["ok"], unverified: 0 }).level).toBe("ok");
+  });
+});
+
+describe("backupModuleTriage", () => {
+  const ok = { level: "ok" as const, text: "ปกติ" };
+  const unknown = { level: "unknown" as const, text: "ไม่มีข้อมูล" };
+  const noJobs = backupsTriage({ healths: [], unverified: 0 });
+
+  it("ignores the job list when no jobs are tracked and other backup data is known", () => {
+    const t = backupModuleTriage({ jobsTracked: 0, jobs: noJobs, parts: [{ name: "ไฟล์ HOSxP", triage: ok }, { name: "Replica", triage: ok }] });
+    expect(t.level).toBe("ok");
+    expect(t.text).toContain("ไฟล์ HOSxP");
+  });
+  it("takes the worst part and names it", () => {
+    const act = { level: "act" as const, text: "replica หยุดทำงาน" };
+    const t = backupModuleTriage({ jobsTracked: 0, jobs: noJobs, parts: [{ name: "ไฟล์ HOSxP", triage: ok }, { name: "Replica", triage: act }] });
+    expect(t).toEqual({ level: "act", text: "Replica: replica หยุดทำงาน" });
+  });
+  it("counts tracked jobs like any other part", () => {
+    const jobs = backupsTriage({ healths: ["failing"], unverified: 0 });
+    expect(backupModuleTriage({ jobsTracked: 1, jobs, parts: [{ name: "ไฟล์ HOSxP", triage: ok }] }).level).toBe("act");
+  });
+  it("stays unknown, never calm, when nothing reports", () => {
+    expect(backupModuleTriage({ jobsTracked: 0, jobs: noJobs, parts: [{ name: "ไฟล์ HOSxP", triage: unknown }] }).level).toBe("unknown");
+    expect(backupModuleTriage({ jobsTracked: 0, jobs: noJobs, parts: [] }).level).toBe("unknown");
+  });
+  it("is unknown when one part is unknown and the rest are calm", () => {
+    expect(backupModuleTriage({ jobsTracked: 0, jobs: noJobs, parts: [{ name: "ไฟล์ HOSxP", triage: ok }, { name: "Replica", triage: unknown }] }).level).toBe("unknown");
   });
 });
 
