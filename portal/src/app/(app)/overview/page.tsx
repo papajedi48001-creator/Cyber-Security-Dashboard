@@ -10,12 +10,14 @@ import { loadSummary } from "@/lib/reporting/incident-summary";
 import { getServices } from "@/lib/server/context";
 import { requirePageSession } from "@/lib/server/session";
 import { getSourceOverview } from "@/lib/sources";
+import { replicaView } from "@/lib/replica/status";
 import {
   backupsTriage,
   duoTriage,
   incidentsTriage,
   notificationsTriage,
   portsTriage,
+  replicasTriage,
   sourcesTriage,
   TRIAGE_LABELS,
   wafTriage,
@@ -34,7 +36,7 @@ function Tile({ href, name, triage }: { href: string; name: string; triage: Tria
 
 export default async function OverviewPage() {
   const session = await requirePageSession("incident.read");
-  const { config, incidents, notifier, backups, ports, waf, duo, modules } = getServices();
+  const { config, incidents, notifier, backups, ports, waf, duo, modules, replicas } = getServices();
   const now = new Date();
   const [portSnap, wafSummary, duoStatus] = await Promise.all([
     ports.getSnapshot(session.user),
@@ -48,6 +50,13 @@ export default async function OverviewPage() {
     notifier.openFailures(),
     backups.listBackupStatus(session.user),
   ]);
+  // GDCC replica checks (ADR 0009, ADR 0010) are written by the worker; old or missing checks show as unknown.
+  const replicaStates = await Promise.all(
+    replicas.map(async (r) => ({
+      subject: r.subject,
+      state: replicaView(r.configured ? await r.store.latest() : null, r.configured, now).state,
+    })),
+  );
   const backupProblems = backupStatus.filter((b) => b.health !== "ok");
   const unverified = backupStatus.filter((b) => b.recovery !== "verified").length;
   const summary = await loadSummary(prisma, sources.sources, now);
@@ -68,7 +77,11 @@ export default async function OverviewPage() {
   const board: { href: string; name: string; triage: Triage }[] = [
     ...shown.flatMap((m) => {
       const triage = triageFor[m.id];
-      return triage ? [{ href: m.href, name: m.name, triage }] : [];
+      const tiles = triage ? [{ href: m.href, name: m.name, triage }] : [];
+      // The replica checks belong to the Backup module (its worker cycle and page tab).
+      if (m.id === "cloud-backup")
+        tiles.push({ href: "/backups?tab=replica", name: "ฐานสำเนาที่ GDCC (Replica)", triage: replicasTriage(replicaStates) });
+      return tiles;
     }),
     {
       href: can(session.user, "config.manage") ? "/settings/notifications" : "/incidents",

@@ -4,6 +4,7 @@ import {
   duoTriage,
   incidentsTriage,
   notificationsTriage,
+  replicasTriage,
   portsTriage,
   sourcesTriage,
   wafTriage,
@@ -100,5 +101,31 @@ describe("notificationsTriage", () => {
   });
   it("is calm when channels are configured and delivering", () => {
     expect(notificationsTriage({ channels: 1, failures: 0 }).level).toBe("ok");
+  });
+});
+
+describe("replicasTriage", () => {
+  const hosxp = "ฐานข้อมูล HOSxP";
+  it("is unknown when no replica is monitored", () => {
+    expect(replicasTriage([]).level).toBe("unknown");
+  });
+  it("asks for action when a replica is broken or unreachable, naming it", () => {
+    const t = replicasTriage([{ subject: hosxp, state: "broken" }]);
+    expect(t.level).toBe("act");
+    expect(t.text).toContain("HOSxP");
+    expect(replicasTriage([{ subject: hosxp, state: "unavailable" }]).level).toBe("act");
+  });
+  it("asks for a check when a replica is lagging", () => {
+    expect(replicasTriage([{ subject: hosxp, state: "lagging" }]).level).toBe("check");
+  });
+  it("never shows stale or unconfigured checks as healthy", () => {
+    expect(replicasTriage([{ subject: hosxp, state: "stale" }]).level).toBe("unknown");
+    expect(replicasTriage([{ subject: hosxp, state: "not_configured" }]).level).toBe("unknown");
+    expect(replicasTriage([{ subject: hosxp, state: "healthy" }, { subject: "ฐานข้อมูล Portal", state: "stale" }]).level).toBe("unknown");
+  });
+  it("is ok only when every monitored replica is healthy", () => {
+    const t = replicasTriage([{ subject: hosxp, state: "healthy" }]);
+    expect(t.level).toBe("ok");
+    expect(t.text).toContain("HOSxP");
   });
 });

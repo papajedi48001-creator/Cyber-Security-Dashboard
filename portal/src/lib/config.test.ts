@@ -145,6 +145,15 @@ describe("loadConfig", () => {
     expectConfigError({ ...VALID_ENV, HOSXP_REPLICA_CONNECTION: "hosxp" }, "PORTAL_REPLICA_MONITOR_URL");
   });
 
+  it("turns off the Portal replica check when PORTAL_REPLICA_CONNECTION is off", () => {
+    const url = "mysql://portal-monitor:x@198.51.100.40:3306/";
+    for (const off of ["off", "OFF", " off "])
+      expect(
+        loadConfig({ ...VALID_ENV, PORTAL_REPLICA_MONITOR_URL: url, PORTAL_REPLICA_CONNECTION: off, HOSXP_REPLICA_CONNECTION: "hosxp" })
+          .replicaConnections,
+      ).toEqual({ portalConnection: null, hosxpConnection: "hosxp" });
+  });
+
   it("configures the Cloudflare connector only with a valid zone", () => {
     expect(loadConfig(VALID_ENV).cloudflare).toBeUndefined();
     const zone = "0123456789abcdef0123456789abcdef";

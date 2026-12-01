@@ -86,3 +86,19 @@ export function notificationsTriage({ channels, failures }: { channels: number; 
   if (failures > 0) return { level: "act", text: `ส่งไม่สำเร็จ ${failures} รายการ` };
   return { level: "ok", text: `ส่งได้ปกติ ${channels} ช่องทาง` };
 }
+
+/** GDCC replica connections (ADR 0009, ADR 0010): stale or unconfigured checks stay unknown, never ok. */
+export function replicasTriage(
+  replicas: { subject: string; state: "healthy" | "lagging" | "broken" | "unavailable" | "stale" | "not_configured" }[],
+): Triage {
+  if (replicas.length === 0) return { level: "unknown", text: "ยังไม่ได้ตั้งค่าการตรวจ replica" };
+  const names = (states: string[]) =>
+    replicas.filter((r) => states.includes(r.state)).map((r) => r.subject).join(", ");
+  const down = names(["broken", "unavailable"]);
+  if (down) return { level: "act", text: `replica หยุดทำงานหรือเชื่อมต่อไม่ได้: ${down}` };
+  const lagging = names(["lagging"]);
+  if (lagging) return { level: "check", text: `replica ล่าช้าเกินเกณฑ์: ${lagging}` };
+  const unknown = names(["stale", "not_configured"]);
+  if (unknown) return { level: "unknown", text: `ไม่มีผลตรวจล่าสุด: ${unknown}` };
+  return { level: "ok", text: `ทำงานปกติ: ${names(["healthy"])}` };
+}

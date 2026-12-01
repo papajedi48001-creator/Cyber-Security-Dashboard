@@ -349,6 +349,12 @@ async function Replicas() {
   const replicaModuleOn = isModuleEnabled("db-replica", await services.modules.settings());
   return (
     <>
+      {replicas.length === 0 && (
+        <div className="card">
+          <h2>ฐานสำเนาที่ GDCC</h2>
+          <p className="state-warn">ยังไม่ได้ตั้งค่าการตรวจ replica จึงยังไม่ทราบสถานะ</p>
+        </div>
+      )}
       {replicas.map(({ source, subject, view }) => (
         <div key={source} className="card" aria-labelledby={`${source}-heading`}>
           <h2 id={`${source}-heading`}>Replica {subject} ที่ GDCC</h2>

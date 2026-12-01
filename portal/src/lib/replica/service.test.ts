@@ -63,4 +63,9 @@ describe("replicaTargets", () => {
       { ...HOSXP_REPLICA, connection: "hosxp" },
     ]);
   });
+
+  it("leaves out the Portal replica when its check is turned off", () => {
+    expect(replicaTargets({ portalConnection: null, hosxpConnection: "hosxp" })).toEqual([{ ...HOSXP_REPLICA, connection: "hosxp" }]);
+    expect(replicaTargets({ portalConnection: null })).toEqual([]);
+  });
 });

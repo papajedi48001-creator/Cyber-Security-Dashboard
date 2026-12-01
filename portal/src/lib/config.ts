@@ -29,8 +29,11 @@ export interface PortalConfig {
   gdccFiles?: { statusPath: string; requestsOutbox?: string };
   /** mysql:// URL of the monitor-only account on the GDCC Portal database replica. */
   replicaMonitorUrl?: string;
-  /** Replication connection names on the GDCC replica: "" is the unnamed default; HOSxP is monitored only when set (ADR 0010). */
-  replicaConnections: { portalConnection: string; hosxpConnection?: string };
+  /**
+   * Replication connection names on the GDCC replica: "" is the unnamed default; null turns the Portal
+   * check off (PORTAL_REPLICA_CONNECTION=off); HOSxP is monitored only when set (ADR 0010).
+   */
+  replicaConnections: { portalConnection: string | null; hosxpConnection?: string };
 }
 
 /** Thrown at startup. Names the variables at fault and never includes their values. */
@@ -157,7 +160,8 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
     if (value !== undefined && !/^[A-Za-z0-9_-]{0,64}$/.test(value)) fail(name, "must be a replication connection name (letters, digits, _ or -)");
     return value;
   };
-  const portalConnection = connectionName("PORTAL_REPLICA_CONNECTION") ?? "";
+  const portalSetting = connectionName("PORTAL_REPLICA_CONNECTION");
+  const portalConnection = portalSetting?.toLowerCase() === "off" ? null : (portalSetting ?? "");
   const hosxpConnection = connectionName("HOSXP_REPLICA_CONNECTION") || undefined;
   if (hosxpConnection && !replicaMonitorUrl) fail("PORTAL_REPLICA_MONITOR_URL", "is required when HOSXP_REPLICA_CONNECTION is set");
 

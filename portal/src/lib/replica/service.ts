@@ -16,9 +16,13 @@ export const PORTAL_REPLICA: ReplicaTarget = { source: "portal-db-replica", subj
 export const HOSXP_REPLICA: ReplicaTarget = { source: "hosxp-db-replica", subject: "ฐานข้อมูล HOSxP" };
 export const REPLICA_SOURCE = PORTAL_REPLICA.source;
 
-/** The Portal replica is always listed (so an unset monitor shows "not configured"); HOSxP only when its connection is set. */
-export function replicaTargets(connections: { portalConnection: string; hosxpConnection?: string }) {
-  const targets: (ReplicaTarget & { connection: string })[] = [{ ...PORTAL_REPLICA, connection: connections.portalConnection }];
+/**
+ * The Portal replica is listed (so an unset monitor shows "not configured") unless its check is
+ * turned off (portalConnection null); HOSxP only when its connection is set.
+ */
+export function replicaTargets(connections: { portalConnection: string | null; hosxpConnection?: string }) {
+  const targets: (ReplicaTarget & { connection: string })[] = [];
+  if (connections.portalConnection !== null) targets.push({ ...PORTAL_REPLICA, connection: connections.portalConnection });
   if (connections.hosxpConnection !== undefined) targets.push({ ...HOSXP_REPLICA, connection: connections.hosxpConnection });
   return targets;
 }
