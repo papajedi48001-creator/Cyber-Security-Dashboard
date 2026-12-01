@@ -35,13 +35,15 @@ if [ -f hos-seed.skip ]; then
   done < hos-seed.skip
 fi
 log "replication 'hosxp' will ignore: $IGNORE_LIST"
-printf '[mariadb]\nhosxp.replicate_wild_ignore_table = %s\n' "$IGNORE_LIST" > /etc/my.cnf.d/hosxp-replica.cnf
+printf '[mariadb]\nhosxp.replicate_wild_do_table = hos.%%\nhosxp.replicate_wild_ignore_table = %s\n' "$IGNORE_LIST" > /etc/my.cnf.d/hosxp-replica.cnf
 mariadb <<SQL
 STOP ALL SLAVES;
 SET GLOBAL gtid_slave_pos = '$GTID';
 CHANGE MASTER 'hosxp' TO MASTER_HOST='127.0.0.1', MASTER_PORT=$TUNNEL_PORT, MASTER_USER='repl_gdcc',
   MASTER_PASSWORD='$PASS', MASTER_USE_GTID=slave_pos, MASTER_CONNECT_RETRY=30;
 SET @@default_master_connection = 'hosxp';
+-- HOSxP also writes other databases (e.g. RCMDB); the replica holds only hos.
+SET GLOBAL replicate_wild_do_table = 'hos.%';
 SET GLOBAL replicate_wild_ignore_table = '$IGNORE_LIST';
 SET @@default_master_connection = '';
 SET GLOBAL slave_exec_mode = 'IDEMPOTENT';
