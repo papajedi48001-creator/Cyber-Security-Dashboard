@@ -31,13 +31,17 @@ PASS=$(cat /root/.hosxp-repl.pass)
 # now and after restarts (the unprefixed filters in replica.cnf belong to the default connection).
 # Tables the dump had to skip (listed in hos-seed.skip) are ignored as well.
 IGNORE_LIST="hos.replicate_log%"
+# Exact names too: MariaDB checks replicate_wild_do_table (hos.%) before the wild
+# ignore list, so only replicate_ignore_table can keep these tables out.
+EXACT_IGNORE="hos.replicate_log${HOSXP_EXTRA_IGNORE:+,$HOSXP_EXTRA_IGNORE}"
+# Renamed copies such as hos.replicate_log_old_<date> go in HOSXP_EXTRA_IGNORE (comma list).
 if [ -f hos-seed.skip ]; then
   while read -r t; do
-    if [[ "$t" =~ ^[A-Za-z0-9_]+$ ]]; then IGNORE_LIST="$IGNORE_LIST,hos.$t"; fi
+    if [[ "$t" =~ ^[A-Za-z0-9_]+$ ]]; then IGNORE_LIST="$IGNORE_LIST,hos.$t"; EXACT_IGNORE="$EXACT_IGNORE,hos.$t"; fi
   done < hos-seed.skip
 fi
 log "replication 'hosxp' will ignore: $IGNORE_LIST"
-printf '[mariadb]\nhosxp.replicate_wild_do_table = hos.%%\nhosxp.replicate_wild_ignore_table = %s\n' "$IGNORE_LIST" > /etc/my.cnf.d/hosxp-replica.cnf
+printf '[mariadb]\nhosxp.replicate_wild_do_table = hos.%%\nhosxp.replicate_wild_ignore_table = %s\nhosxp.replicate_ignore_table = %s\n' "$IGNORE_LIST" "$EXACT_IGNORE" > /etc/my.cnf.d/hosxp-replica.cnf
 mariadb <<SQL
 STOP ALL SLAVES;
 SET GLOBAL gtid_slave_pos = '$GTID';
@@ -47,6 +51,7 @@ SET @@default_master_connection = 'hosxp';
 -- HOSxP also writes other databases (e.g. RCMDB); the replica holds only hos.
 SET GLOBAL replicate_wild_do_table = 'hos.%';
 SET GLOBAL replicate_wild_ignore_table = '$IGNORE_LIST';
+SET GLOBAL replicate_ignore_table = '$EXACT_IGNORE';
 SET @@default_master_connection = '';
 SET GLOBAL slave_exec_mode = 'IDEMPOTENT';
 START SLAVE 'hosxp';
