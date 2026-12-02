@@ -11,7 +11,7 @@ import { loadSummary } from "@/lib/reporting/incident-summary";
 import { getServices } from "@/lib/server/context";
 import { requirePageSession } from "@/lib/server/session";
 import { getSourceOverview } from "@/lib/sources";
-import { replicaView } from "@/lib/replica/status";
+import { replicaDetail, replicaView } from "@/lib/replica/status";
 import { readFilesStatus } from "@/lib/backup-files/exchange";
 import { evaluateFilesStatus } from "@/lib/backup-files/status";
 import {
@@ -46,10 +46,10 @@ export default async function OverviewPage() {
   ]);
   // GDCC replica checks (ADR 0009, ADR 0010) are written by the worker; old or missing checks show as unknown.
   const replicaStates = await Promise.all(
-    replicas.map(async (r) => ({
-      subject: r.subject,
-      state: replicaView(r.configured ? await r.store.latest() : null, r.configured, now).state,
-    })),
+    replicas.map(async (r) => {
+      const view = replicaView(r.configured ? await r.store.latest() : null, r.configured, now);
+      return { subject: r.subject, state: view.state, detail: replicaDetail(view.check, view.state) };
+    }),
   );
   // HOSxP backup files on GDCC (ADR 0011): read-only status report; missing or old shows as unknown.
   const gdccFiles = evaluateFilesStatus(config.gdccFiles ? await readFilesStatus(config.gdccFiles.statusPath) : null, now);

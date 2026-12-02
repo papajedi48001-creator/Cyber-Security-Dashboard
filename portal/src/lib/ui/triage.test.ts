@@ -152,6 +152,26 @@ describe("replicasTriage", () => {
     expect(unreachable.level).toBe("act");
     expect(unreachable.text).toBe("Portal เชื่อมต่อไปตรวจไม่ได้ (ตรวจ tunnel และ VM GDCC): ฐานข้อมูล HOSxP");
   });
+  it("shows the binlog line of a single replica in place of its name", () => {
+    expect(replicasTriage([{ subject: hosxp, state: "healthy", detail: "binlog 1254 / 1254 · ล่าช้า 0 วินาที" }]).text).toBe(
+      "binlog 1254 / 1254 · ล่าช้า 0 วินาที",
+    );
+    expect(replicasTriage([{ subject: hosxp, state: "lagging", detail: "binlog 1252 / 1254 · ล่าช้า 14 นาที" }]).text).toBe(
+      "replica ล่าช้าเกินเกณฑ์: binlog 1252 / 1254 · ล่าช้า 14 นาที",
+    );
+    expect(replicasTriage([{ subject: hosxp, state: "broken", detail: "binlog 1250 / 1254 · Duplicate entry" }]).text).toBe(
+      "replication หยุดที่ binlog 1250 / 1254 · Duplicate entry",
+    );
+    const unknown = replicasTriage([{ subject: hosxp, state: "stale", detail: "ล่าสุดที่รู้ binlog 1254 / 1254 (10:55)" }]);
+    expect(unknown).toEqual({ level: "unknown", text: "ไม่มีผลตรวจล่าสุด: ล่าสุดที่รู้ binlog 1254 / 1254 (10:55)" });
+  });
+  it("names each replica beside its binlog line when there are several", () => {
+    const t = replicasTriage([
+      { subject: hosxp, state: "healthy", detail: "binlog 1254 / 1254 · ล่าช้า 0 วินาที" },
+      { subject: "ฐานข้อมูล Portal", state: "healthy", detail: "binlog 7 / 7 · ล่าช้า 0 วินาที" },
+    ]);
+    expect(t.text).toBe("ทำงานปกติ: ฐานข้อมูล HOSxP binlog 1254 / 1254 · ล่าช้า 0 วินาที, ฐานข้อมูล Portal binlog 7 / 7 · ล่าช้า 0 วินาที");
+  });
   it("asks for a check when a replica is lagging", () => {
     expect(replicasTriage([{ subject: hosxp, state: "lagging" }]).level).toBe("check");
   });

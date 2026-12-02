@@ -392,6 +392,11 @@ model ReplicaCheck {
   ioRunning           Boolean
   sqlRunning          Boolean
   error               String?  @db.VarChar(255)
+  binlogReadFile      String?  @db.VarChar(64)
+  binlogReadPos       BigInt?
+  binlogExecFile      String?  @db.VarChar(64)
+  binlogExecPos       BigInt?
+  binlogAt            DateTime?
   consecutiveFailures Int
   checkedAt           DateTime
 }

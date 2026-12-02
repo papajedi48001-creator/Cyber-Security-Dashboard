@@ -111,13 +111,18 @@ export function notificationsTriage({ channels, failures }: { channels: number; 
 
 /** GDCC replica connections (ADR 0009, ADR 0010): stale or unconfigured checks stay unknown, never ok. */
 export function replicasTriage(
-  replicas: { subject: string; state: "healthy" | "lagging" | "broken" | "unavailable" | "stale" | "not_configured" }[],
+  replicas: { subject: string; state: "healthy" | "lagging" | "broken" | "unavailable" | "stale" | "not_configured"; detail?: string }[],
 ): Triage {
   if (replicas.length === 0) return { level: "unknown", text: "ยังไม่ได้ตั้งค่าการตรวจ replica" };
+  // One replica: its binlog line says enough. Several: name each beside its line.
+  const only = replicas.length === 1 ? replicas[0] : undefined;
+  const single = Boolean(only);
+  const label = (r: (typeof replicas)[number]) => (r.detail ? (single ? r.detail : `${r.subject} ${r.detail}`) : r.subject);
   const names = (states: string[]) =>
-    replicas.filter((r) => states.includes(r.state)).map((r) => r.subject).join(", ");
+    replicas.filter((r) => states.includes(r.state)).map(label).join(", ");
   // A stopped replica and an unreachable one need different fixes: the first is on the GDCC
   // replica itself, the second is the monitoring path (tunnel) or the VM. Both need action.
+  if (only?.state === "broken" && only.detail) return { level: "act", text: `replication หยุดที่ ${only.detail}` };
   const broken = names(["broken"]);
   if (broken) return { level: "act", text: `replication หยุดทำงาน: ${broken}` };
   const unreachable = names(["unavailable"]);
@@ -126,6 +131,7 @@ export function replicasTriage(
   if (lagging) return { level: "check", text: `replica ล่าช้าเกินเกณฑ์: ${lagging}` };
   const unknown = names(["stale", "not_configured"]);
   if (unknown) return { level: "unknown", text: `ไม่มีผลตรวจล่าสุด: ${unknown}` };
+  if (only?.detail) return { level: "ok", text: only.detail };
   return { level: "ok", text: `ทำงานปกติ: ${names(["healthy"])}` };
 }
 

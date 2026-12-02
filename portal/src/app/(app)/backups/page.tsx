@@ -367,6 +367,15 @@ async function Replicas() {
               </span>
             )}
           </p>
+          {view.check?.binlog && (
+            <p>
+              binlog ทำถึง <code>{view.check.binlog.execFile}</code> ตำแหน่ง {view.check.binlog.execPos.toLocaleString("en-US")} · ดึงมาถึง{" "}
+              <code>{view.check.binlog.readFile}</code> ตำแหน่ง {view.check.binlog.readPos.toLocaleString("en-US")}
+              {view.check.binlogAt && view.check.binlogAt.getTime() !== view.check.checkedAt.getTime() && (
+                <span className="state-warn"> (ค่าล่าสุดที่รู้ เมื่อ {formatBangkok(view.check.binlogAt)})</span>
+              )}
+            </p>
+          )}
           {view.reason && <p className="muted">{view.reason}</p>}
         </div>
       ))}

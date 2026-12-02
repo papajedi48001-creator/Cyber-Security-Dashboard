@@ -63,12 +63,15 @@ export function createReplicaMonitor({
       try {
         observation = evaluateReplicaStatus(await fetchStatus());
       } catch (error) {
-        observation = { state: "unavailable", lagSeconds: null, ioRunning: false, sqlRunning: false, error: sanitizeReplicaError(error) };
+        observation = { state: "unavailable", lagSeconds: null, ioRunning: false, sqlRunning: false, error: sanitizeReplicaError(error), binlog: null };
       }
       const previous = await store.latest();
       const checkedAt = clock();
       const consecutiveFailures = observation.state === "healthy" ? 0 : (previous?.consecutiveFailures ?? 0) + 1;
-      const check: ReplicaCheck = { ...observation, consecutiveFailures, checkedAt };
+      // Without a fresh position, keep the last known one and when it was read.
+      const binlog = observation.binlog ?? previous?.binlog ?? null;
+      const binlogAt = observation.binlog ? checkedAt : (previous?.binlogAt ?? null);
+      const check: ReplicaCheck = { ...observation, binlog, binlogAt, consecutiveFailures, checkedAt };
       await store.save(check);
       const finding =
         observation.state !== "healthy" && consecutiveFailures >= REPLICA_INCIDENT_AFTER_CHECKS
