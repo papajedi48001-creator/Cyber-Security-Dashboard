@@ -126,6 +126,16 @@ describe("loadConfig", () => {
     expectConfigError({ ...VALID_ENV, GDCC_FILES_REQUESTS_OUTBOX: "/var/spool/portal/gdcc-requests" }, "GDCC_FILES_STATUS_PATH");
   });
 
+  it("shows sftp download commands only with a user@host restore destination", () => {
+    const base = { ...VALID_ENV, GDCC_FILES_STATUS_PATH: "/var/lib/portal/gdcc-files/status.json" };
+    expect(loadConfig(base).gdccFiles?.restoreDestination).toBeUndefined();
+    expect(loadConfig({ ...base, GDCC_RESTORE_DESTINATION: "hosxp-restore@gdcc.example" }).gdccFiles?.restoreDestination).toBe(
+      "hosxp-restore@gdcc.example",
+    );
+    expectConfigError({ ...base, GDCC_RESTORE_DESTINATION: "gdcc.example; rm" }, "GDCC_RESTORE_DESTINATION");
+    expectConfigError({ ...VALID_ENV, GDCC_RESTORE_DESTINATION: "hosxp-restore@gdcc.example" }, "GDCC_FILES_STATUS_PATH");
+  });
+
   it("enables replica monitoring only with a mysql URL and never echoes it", () => {
     expect(loadConfig(VALID_ENV).replicaMonitorUrl).toBeUndefined();
     const url = "mysql://portal-monitor:secret-monitor-password@198.51.100.40:3306/";

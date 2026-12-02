@@ -3,7 +3,7 @@ import { can } from "@/lib/auth/authorize";
 import { readFilesStatus, readNasStatus } from "@/lib/backup-files/exchange";
 import { evaluateNasStatus, NAS_STALE_HOURS, type NasView } from "@/lib/backup-files/nas";
 import { DELETION_HOLD_HOURS, type BackupFileRequest, type RequestStatus } from "@/lib/backup-files/service";
-import { EXPAND_AT_PERCENT, evaluateFilesStatus, manualUploadCommands, parseSort, sortFiles, STATUS_STALE_MINUTES, type FilesState, type FilesView, type SortKey, type VolumeLevel } from "@/lib/backup-files/status";
+import { downloadCommands, EXPAND_AT_PERCENT, evaluateFilesStatus, manualUploadCommands, parseSort, sortFiles, STATUS_STALE_MINUTES, type FilesState, type FilesView, type SortKey, type VolumeLevel } from "@/lib/backup-files/status";
 import { formatBangkok } from "@/lib/format";
 import { getServices } from "@/lib/server/context";
 import { ModuleHeader } from "@/components/ModuleHeader";
@@ -78,6 +78,21 @@ function ManualUpload({ target, intro }: { target: string; intro: string }) {
   );
 }
 
+function Download({ file, destination }: { file: string; destination: string | undefined }) {
+  const lines = downloadCommands(file, destination);
+  if (!lines) return null;
+  return (
+    <div className="manual-upload">
+      <p className="menu-action-neutral">ดาวน์โหลดไฟล์นี้จาก GDCC</p>
+      <p className="muted">
+        วางใน PowerShell บนเครื่องที่จะเก็บไฟล์ ใช้ key ของ hosxp-restore (อ่านได้อย่างเดียว) ไฟล์วิ่งตรงจาก GDCC ไม่ผ่าน Portal ถ้าหลุด รันบรรทัดที่ 2 ซ้ำจะต่อจากเดิม:
+      </p>
+      <pre><code>{lines.join("\n")}</code></pre>
+      <p className="muted">ใช้ NAS ในโรงพยาบาลก่อนถ้ามีชุดเดียวกัน เร็วกว่ามาก ควรดาวน์โหลดนอกช่วง 22:00–06:00</p>
+    </div>
+  );
+}
+
 const gb = (bytes: number) => `${(bytes / 1024 ** 3).toFixed(1)} GB`;
 const thaiDay = (date: string) =>
   new Intl.DateTimeFormat("th-TH", { timeZone: "UTC", day: "numeric", month: "short", weekday: "short" }).format(new Date(`${date}T00:00:00Z`));
@@ -114,7 +129,7 @@ export default async function BackupFilesPage({ searchParams }: { searchParams: 
       </nav>
 
       {where === "gdcc" ? (
-        <GdccFiles view={view} configured={configured} requests={requests} params={params} session={session} csrf={csrf} enabled={backupFiles.enabled} />
+        <GdccFiles view={view} configured={configured} requests={requests} params={params} session={session} csrf={csrf} enabled={backupFiles.enabled} restoreDestination={config.gdccFiles?.restoreDestination} />
       ) : (
         <NasSection nas={nas} />
       )}
@@ -130,7 +145,9 @@ function GdccFiles({
   session,
   csrf,
   enabled,
+  restoreDestination,
 }: {
+  restoreDestination: string | undefined;
   view: FilesView;
   configured: boolean;
   requests: BackupFileRequest[];
@@ -244,6 +261,7 @@ function GdccFiles({
                           ) : (
                             <p className="muted">{cannotPropose}</p>
                           )}
+                          {isAdmin && <Download file={f.name} destination={restoreDestination} />}
                           <ManualUpload target={f.name} intro="ส่งไฟล์นี้ขึ้น GDCC ใหม่ เช่นเมื่อไฟล์บน GDCC เล็กผิดปกติ" />
                         </div>
                       </details>

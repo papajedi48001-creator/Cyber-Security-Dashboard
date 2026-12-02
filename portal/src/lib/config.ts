@@ -26,7 +26,8 @@ export interface PortalConfig {
   /** Directory where GDCC backup evidence CSV files arrive (ADR 0009). */
   backupEvidenceInbox?: string;
   /** HOSxP backup files on GDCC (ADR 0011): status fetched by sync, and the outbox for held destroy requests (requests off without it). */
-  gdccFiles?: { statusPath: string; requestsOutbox?: string };
+  /** restoreDestination: user@host of the read-only hosxp-restore account, for the sftp download commands (ADR 0017). */
+  gdccFiles?: { statusPath: string; requestsOutbox?: string; restoreDestination?: string };
   /** mysql:// URL of the monitor-only account on the GDCC Portal database replica. */
   replicaMonitorUrl?: string;
   /**
@@ -151,6 +152,10 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
   if (gdccStatusPath && !gdccStatusPath.startsWith("/")) fail("GDCC_FILES_STATUS_PATH", "must be an absolute file path");
   if (gdccRequestsOutbox && !gdccRequestsOutbox.startsWith("/")) fail("GDCC_FILES_REQUESTS_OUTBOX", "must be an absolute directory path");
   if (gdccRequestsOutbox && !gdccStatusPath) fail("GDCC_FILES_STATUS_PATH", "is required when GDCC_FILES_REQUESTS_OUTBOX is set");
+  const gdccRestoreDestination = env.GDCC_RESTORE_DESTINATION?.trim() || undefined;
+  if (gdccRestoreDestination && !/^[a-z_][a-z0-9_-]*@[A-Za-z0-9][A-Za-z0-9.-]*$/.test(gdccRestoreDestination))
+    fail("GDCC_RESTORE_DESTINATION", "must be user@host of the read-only hosxp-restore account");
+  if (gdccRestoreDestination && !gdccStatusPath) fail("GDCC_FILES_STATUS_PATH", "is required when GDCC_RESTORE_DESTINATION is set");
 
   const replicaMonitorUrl = env.PORTAL_REPLICA_MONITOR_URL?.trim() || undefined;
   if (replicaMonitorUrl && !/^mysql:\/\//.test(replicaMonitorUrl))
@@ -186,7 +191,13 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
     notifications: { email, line },
     cloudflare,
     backupEvidenceInbox,
-    gdccFiles: gdccStatusPath ? { statusPath: gdccStatusPath, ...(gdccRequestsOutbox ? { requestsOutbox: gdccRequestsOutbox } : {}) } : undefined,
+    gdccFiles: gdccStatusPath
+      ? {
+          statusPath: gdccStatusPath,
+          ...(gdccRequestsOutbox ? { requestsOutbox: gdccRequestsOutbox } : {}),
+          ...(gdccRestoreDestination ? { restoreDestination: gdccRestoreDestination } : {}),
+        }
+      : undefined,
     replicaMonitorUrl,
     replicaConnections: hosxpConnection ? { portalConnection, hosxpConnection } : { portalConnection },
   };

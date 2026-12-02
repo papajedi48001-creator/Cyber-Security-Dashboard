@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { evaluateFilesStatus, manualUploadCommands, parseFilesStatus, parseSort, sortFiles, STATUS_STALE_MINUTES } from "./status";
+import { downloadCommands, evaluateFilesStatus, manualUploadCommands, parseFilesStatus, parseSort, sortFiles, STATUS_STALE_MINUTES } from "./status";
 
 const GIB = 1024 ** 3;
 const now = new Date("2026-11-27T04:00:00Z"); // 11:00 Bangkok
@@ -121,5 +121,26 @@ describe("manualUploadCommands", () => {
     for (const bad of ["", "2026-11-2", "../MySQL_backup_a.ZIP", "MySQL_backup_a.ZIP; rm -rf /", "patient.sql", "MySQL_backup_a b.ZIP"]) {
       expect(manualUploadCommands(bad)).toBeNull();
     }
+  });
+});
+
+describe("downloadCommands", () => {
+  const file = "MySQL_backup_a_20261202000108.ZIP";
+  const destination = "hosxp-restore@gdcc.example";
+
+  it("copies the file and its checksum straight from GDCC with the operator's own key, then checks it", () => {
+    const lines = downloadCommands(file, destination)!;
+    expect(lines).toEqual([
+      '$d = "$env:USERPROFILE\\Downloads\\hosxp-restore"; New-Item -ItemType Directory -Force $d | Out-Null',
+      `sftp -a -i "$env:USERPROFILE\\.ssh\\gdcc_restore" ${destination}:/${file} $d\\`,
+      `sftp -i "$env:USERPROFILE\\.ssh\\gdcc_restore" ${destination}:/${file}.sha256 $d\\`,
+      `if ((Get-FileHash "$d\\${file}" -Algorithm SHA256).Hash.ToLower() -eq (Get-Content "$d\\${file}.sha256").Split(" ")[0].ToLower()) { "checksum ตรง" } else { "checksum ไม่ตรง ห้ามใช้ไฟล์นี้" }`,
+    ]);
+  });
+
+  it("gives nothing without a configured destination or for a name that is not a backup file", () => {
+    expect(downloadCommands(file, undefined)).toBeNull();
+    for (const bad of ["../x.ZIP", "MySQL_backup_a.ZIP; rm -rf /", "patient.sql", "2026-12-02"]) expect(downloadCommands(bad, destination)).toBeNull();
+    for (const badDest of ["root@host; rm", "host", "-oProxyCommand=x@h"]) expect(downloadCommands(file, badDest)).toBeNull();
   });
 });

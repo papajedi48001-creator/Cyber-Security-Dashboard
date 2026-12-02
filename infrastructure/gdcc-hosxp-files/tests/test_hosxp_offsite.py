@@ -5,6 +5,7 @@ A fake `sftp` on PATH plays the GDCC side: it applies put and rename to a local
 directory that stands for the chroot.
 """
 import datetime as dt
+import grp
 import hashlib
 import json
 import os
@@ -292,6 +293,20 @@ class StoreTestCase(StoreFixture, unittest.TestCase):
         self.assertEqual((self.store / "MySQL_backup_a_20261126000103.ZIP").read_bytes(), b"backup-bytes")
         self.assertEqual(list(self.inbox.iterdir()), [])
         self.assertEqual(stat.S_IMODE((self.store / "MySQL_backup_a_20261126000103.ZIP").stat().st_mode), 0o600)
+
+    def test_lets_the_restore_group_read_stored_files_when_named(self):
+        group = grp.getgrgid(os.getegid()).gr_name
+        self.deliver("MySQL_backup_a_20261126000103.ZIP", b"backup-bytes")
+        ho.store(ho.StoreOptions(inbox=self.inbox, store=self.store, keep_min=1, reader_group=group),
+                 disk_used_percent=lambda _path: 50.0)
+        for name in ("MySQL_backup_a_20261126000103.ZIP", "MySQL_backup_a_20261126000103.ZIP.sha256"):
+            info = (self.store / name).stat()
+            self.assertEqual(stat.S_IMODE(info.st_mode), 0o640)
+            self.assertEqual(info.st_gid, os.getegid())
+
+    def test_refuses_an_unknown_restore_group(self):
+        with self.assertRaises(KeyError):
+            ho.StoreOptions(inbox=self.inbox, store=self.store, reader_group="no-such-group-xyz")
 
     def test_deletes_a_file_whose_checksum_does_not_match(self):
         self.deliver("MySQL_backup_a_20261126000103.ZIP", b"corrupt", checksum="0" * 64)

@@ -59,6 +59,18 @@ Portal ไม่ต่อ GDCC เอง บัญชี `portal-ops` บน VM 
 4. `.env` ของ Portal: `GDCC_FILES_STATUS_PATH=/var/lib/portal/gdcc-files/status.json` และถ้าจะเปิดคำขอทำลาย `GDCC_FILES_REQUESTS_OUTBOX=/var/spool/portal/gdcc-requests` จากนั้น restart web และ worker
 5. ถ้ายังไม่ตั้ง `GDCC_FILES_REQUESTS_OUTBOX` หน้านี้ดูได้อย่างเดียว
 
+## ดาวน์โหลดไฟล์ backup จาก GDCC (ADR 0017)
+
+ใช้เมื่อชุดใน NAS ใช้ไม่ได้ (NAS เร็วกว่ามาก) บัญชี `hosxp-restore` บน VM ใช้ได้แค่ SFTP แบบอ่านอย่างเดียวใน `/srv/secure/hosxp-backups` รับเฉพาะ key ที่ลงทะเบียนและจาก IP ของโรงพยาบาล ลบหรือเขียนไม่ได้ เข้า shell ไม่ได้
+
+ติดตั้ง (ต้องได้รับอนุมัติจากโรงพยาบาลก่อน):
+
+1. เครื่องที่จะใช้ดาวน์โหลด: สร้าง key `%USERPROFILE%\.ssh\gdcc_restore` (ตั้ง passphrase) ส่ง public key และ `hosxp_offsite.py` ขึ้น `/tmp` ของ VM
+2. VM GDCC: `sudo bash restore-account-setup.sh /tmp/gdcc_restore.pub <IP ขาออกของโรงพยาบาล>` สคริปต์สร้างบัญชี ตั้งสิทธิ์ไฟล์เป็น `0640 root:hosxp-restore` เพิ่ม `--reader-group hosxp-restore` ให้ store และเพิ่ม `Match User hosxp-restore` ใน sshd
+3. `.env` ของ Portal: `GDCC_RESTORE_DESTINATION=hosxp-restore@<ที่อยู่ VM>` แล้ว restart เมนู ⋮ ของแต่ละไฟล์จะแสดงคำสั่ง PowerShell (เฉพาะ Security Administrator) ที่ดาวน์โหลดแบบต่อจากเดิมได้ แล้วตรวจ SHA-256
+
+Portal ไม่ได้ดาวน์โหลดเองและไม่ถือ key ของ `hosxp-restore`
+
 ## ทดสอบ
 
 ```bash

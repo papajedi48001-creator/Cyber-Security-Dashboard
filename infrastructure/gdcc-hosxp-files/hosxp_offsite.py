@@ -46,6 +46,7 @@ import argparse
 import contextlib
 import datetime as dt
 import fcntl
+import grp
 import hashlib
 import json
 import os
@@ -87,7 +88,7 @@ class UploadOptions(object):
 
 class StoreOptions(object):
     def __init__(self, inbox, store, keep_min=2, max_use_percent=85.0, requests_dir=None, status_path=None,
-                 history_path=None):
+                 history_path=None, reader_group=None):
         self.inbox = Path(inbox)
         self.store = Path(store)
         self.keep_min = keep_min
@@ -95,6 +96,8 @@ class StoreOptions(object):
         self.requests_dir = Path(requests_dir) if requests_dir else None
         self.status_path = Path(status_path) if status_path else None
         self.history_path = Path(history_path) if history_path else None
+        # ADR 0017: the read-only hosxp-restore account's group may read stored files. Unknown names fail early.
+        self.reader_gid = grp.getgrnam(reader_group).gr_gid if reader_group else None
 
 
 class SyncOptions(object):
@@ -486,9 +489,13 @@ def store(options, disk_used_percent=disk_used_percent, on_delete=None, now=None
         os.replace(str(entry), str(target))
         os.replace(str(sidecar), str(options.store / sidecar.name))
         for moved in (target, options.store / sidecar.name):
-            os.chmod(str(moved), 0o600)
-            if os.geteuid() == 0:
-                os.chown(str(moved), 0, 0)
+            if options.reader_gid is None:
+                os.chmod(str(moved), 0o600)
+                if os.geteuid() == 0:
+                    os.chown(str(moved), 0, 0)
+            else:
+                os.chown(str(moved), 0 if os.geteuid() == 0 else -1, options.reader_gid)
+                os.chmod(str(moved), 0o640)
         result["stored"].append(entry.name)
         log("store.stored", file=entry.name, size_bytes=target.stat().st_size)
     if options.requests_dir and options.requests_dir.is_dir():
@@ -589,6 +596,7 @@ def main(argv=None):
     st.add_argument("--requests-dir", help="approved destroy requests pushed by the Portal (ADR 0011)")
     st.add_argument("--status", help="status file the Portal fetches (ADR 0011)")
     st.add_argument("--history", help="root-only record of pruning and request outcomes")
+    st.add_argument("--reader-group", help="group of the read-only hosxp-restore account (ADR 0017)")
     sy = sub.add_parser("sync", help="Portal server: push approved requests, fetch the GDCC status")
     sy.add_argument("--outbox", required=True)
     sy.add_argument("--status-file", required=True)
@@ -605,7 +613,7 @@ def main(argv=None):
                 log("store.error", message="directory missing (encrypted volume locked?)", path=path)
                 return 2
         store(StoreOptions(args.inbox, args.store, args.keep_min, args.max_use_percent, args.requests_dir, args.status,
-                           args.history))
+                           args.history, args.reader_group))
         return 0
     if args.command == "sync":
         return sync(SyncOptions(args.outbox, args.status_file, args.destination, args.key))
