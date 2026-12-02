@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { MenuDismiss } from "@/components/MenuDismiss";
 import { can } from "@/lib/auth/authorize";
 import { readFilesStatus, readNasStatus } from "@/lib/backup-files/exchange";
 import { evaluateNasStatus, NAS_STALE_HOURS, type NasView } from "@/lib/backup-files/nas";
@@ -122,6 +123,7 @@ export default async function BackupFilesPage({ searchParams }: { searchParams: 
       </p>
       {error && <p className="error" role="alert">{error}</p>}
       {notice && <p className="state-ok" role="status">{notice}</p>}
+      <MenuDismiss selector="details.kebab, details.day-upload" />
 
       <nav className="tabs" aria-label="ที่เก็บไฟล์">
         <Link href="/backups/files" aria-current={where === "gdcc" ? "page" : undefined}>GDCC</Link>
