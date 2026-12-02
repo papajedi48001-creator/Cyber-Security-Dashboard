@@ -7,6 +7,7 @@ import {
   incidentsTriage,
   notificationsTriage,
   replicasTriage,
+  sortBoard,
   portsTriage,
   sourcesTriage,
   wafTriage,
@@ -201,5 +202,13 @@ describe("gdccFilesTriage", () => {
     expect(t.level).toBe("ok");
     expect(t.text).toContain("2026-11-27");
     expect(t.text).toContain("42.5%");
+  });
+});
+
+describe("sortBoard", () => {
+  const t = (name: string, level: "act" | "check" | "unknown" | "ok", group?: string) => ({ name, triage: { level, text: "" }, group });
+  it("puts the worst first and keeps a group's tiles side by side at its worst level", () => {
+    const sorted = sortBoard([t("unknown", "unknown"), t("files", "check", "gdcc"), t("act", "act"), t("replica", "ok", "gdcc"), t("check", "check")]);
+    expect(sorted.map((x) => x.name)).toEqual(["act", "files", "replica", "check", "unknown"]);
   });
 });

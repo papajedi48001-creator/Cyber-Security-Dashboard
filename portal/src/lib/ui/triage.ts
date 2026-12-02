@@ -159,3 +159,19 @@ export function gdccFilesTriage({
   if (volume && volume.level !== "ok") return { level: "check", text: `พื้นที่ใกล้เต็ม${disk} · ล่าสุด ${latest.backupDate}` };
   return { level: "ok", text: `ล่าสุด ${latest.backupDate} checksum ผ่าน${disk}` };
 }
+
+const ORDER: Record<TriageLevel, number> = { act: 0, check: 1, unknown: 2, ok: 3 };
+
+/**
+ * Orders overview tiles worst first. Tiles sharing a group (e.g. the two GDCC tiles) stay side by
+ * side, placed by the group's worst level and kept in their given order. Ties keep the given order.
+ */
+export function sortBoard<T extends { triage: Triage; group?: string }>(tiles: T[]): T[] {
+  const rank = (tile: T) =>
+    Math.min(...tiles.filter((o) => o === tile || (tile.group && o.group === tile.group)).map((o) => ORDER[o.triage.level]));
+  const first = (tile: T) => tiles.findIndex((o) => o === tile || (tile.group && o.group === tile.group));
+  return tiles
+    .map((tile, index) => ({ tile, index }))
+    .sort((a, b) => rank(a.tile) - rank(b.tile) || first(a.tile) - first(b.tile) || a.index - b.index)
+    .map(({ tile }) => tile);
+}

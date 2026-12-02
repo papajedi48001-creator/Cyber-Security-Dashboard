@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { TileBoard } from "@/components/TileBoard";
 import { prisma } from "@/lib/db/client";
 import { formatBangkok } from "@/lib/format";
 import { SLA_LABELS } from "@/lib/incidents/labels";
@@ -21,21 +22,11 @@ import {
   notificationsTriage,
   portsTriage,
   replicasTriage,
+  sortBoard,
   sourcesTriage,
-  TRIAGE_LABELS,
   wafTriage,
   type Triage,
 } from "@/lib/ui/triage";
-
-function Tile({ href, name, triage }: { href: string; name: string; triage: Triage }) {
-  return (
-    <li className={`tile ${triage.level}`}>
-      <Link href={href}>{name}</Link>
-      <span className="level">{TRIAGE_LABELS[triage.level]}</span>
-      <span className="why">{triage.text}</span>
-    </li>
-  );
-}
 
 export default async function OverviewPage() {
   const session = await requirePageSession("incident.read");
@@ -81,13 +72,13 @@ export default async function OverviewPage() {
     duo: duoTriage({ state: duoStatus.state as Parameters<typeof duoTriage>[0]["state"] }),
   };
   const shown = visibleModules(session.user.role, await modules.settings()).filter((m) => can(session.user, m.routePermission));
-  const board: { href: string; name: string; triage: Triage }[] = [
+  const board: { href: string; name: string; triage: Triage; group?: string }[] = [
     ...shown.flatMap((m) => {
       const triage = triageFor[m.id];
-      const tiles = triage ? [{ href: m.href, name: m.name, triage }] : [];
+      const tiles: { href: string; name: string; triage: Triage; group?: string }[] = triage ? [{ href: m.href, name: m.name, triage }] : [];
       // The replica checks belong to the Backup module (its worker cycle and page tab).
       if (m.id === "cloud-backup")
-        tiles.push({ href: "/backups/files", name: "HOSxP Backup >> GDCC", triage: gdccTriage }, { href: "/backups?tab=replica", name: "HOSxP Replicate >> GDCC", triage: replicasTriage(replicaStates) });
+        tiles.push({ href: "/backups/files", name: "HOSxP Backup >> GDCC", triage: gdccTriage, group: "gdcc" }, { href: "/backups?tab=replica", name: "HOSxP Replicate >> GDCC", triage: replicasTriage(replicaStates), group: "gdcc" });
       return tiles;
     }),
     {
@@ -96,18 +87,13 @@ export default async function OverviewPage() {
       triage: notificationsTriage({ channels: notifier.channelsConfigured.length, failures: failures.length }),
     },
   ];
-  const order = { act: 0, check: 1, unknown: 2, ok: 3 } as const;
-  board.sort((a, b) => order[a.triage.level] - order[b.triage.level]);
+  const sorted = sortBoard(board);
 
   return (
     <>
       <h1>ภาพรวม</h1>
-      <p className="lead">ข้อมูล ณ {formatBangkok(now)} เรียงจากเรื่องที่ต้องดำเนินการก่อน ด้านที่ไม่ทราบสถานะแสดงเป็นลายเส้น เพราะข้อมูลขาดหายไม่ได้แปลว่าปกติ</p>
-      <ul className="board" aria-label="สถานะแต่ละด้าน">
-        {board.map((tile) => (
-          <Tile key={tile.name} {...tile} />
-        ))}
-      </ul>
+      <p className="lead">ข้อมูล ณ {formatBangkok(now)} เรียงจากเรื่องที่ต้องดำเนินการก่อน ด้านที่ไม่ทราบสถานะแสดงเป็นลายเส้น เพราะข้อมูลขาดหายไม่ได้แปลว่าปกติ ลากไทล์เพื่อจัดลำดับเองได้</p>
+      <TileBoard tiles={sorted.map(({ href, name, triage }) => ({ href, name, triage }))} />
 
       <div className="split">
         <div className="card table-wrap">

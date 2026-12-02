@@ -210,6 +210,11 @@ p.error[role="alert"] { background: var(--red-wash); border-left: 4px solid var(
 .tile.unknown .level::before { content: "?"; content: "?" / ""; }
 .tile:has(a:focus-visible) { outline: 3px solid var(--yellow); outline-offset: 2px; }
 .tile a:focus-visible { outline: none; }
+.tile[draggable="true"] { cursor: grab; }
+.tile.dragging { opacity: 0.45; }
+.tile.drop-target { outline: 3px dashed var(--ink-soft); outline-offset: 2px; }
+.board-note { margin: -16px 0 24px; font-size: var(--fs-small); }
+.link-button { background: none; border: 0; padding: 0; color: var(--ink); text-decoration: underline; cursor: pointer; font: inherit; }
 
 /* Severity counts on the overview. */
 .counts { display: flex; flex-wrap: wrap; gap: 8px 28px; margin: 0 0 12px; padding: 0; list-style: none; }
