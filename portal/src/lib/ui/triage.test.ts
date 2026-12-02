@@ -145,6 +145,12 @@ describe("replicasTriage", () => {
     expect(t.text).toContain("HOSxP");
     expect(replicasTriage([{ subject: hosxp, state: "unavailable" }]).level).toBe("act");
   });
+  it("tells a stopped replica apart from one the Portal cannot reach", () => {
+    expect(replicasTriage([{ subject: hosxp, state: "broken" }]).text).toBe("replication หยุดทำงาน: ฐานข้อมูล HOSxP");
+    const unreachable = replicasTriage([{ subject: hosxp, state: "unavailable" }]);
+    expect(unreachable.level).toBe("act");
+    expect(unreachable.text).toBe("Portal เชื่อมต่อไปตรวจไม่ได้ (ตรวจ tunnel และ VM GDCC): ฐานข้อมูล HOSxP");
+  });
   it("asks for a check when a replica is lagging", () => {
     expect(replicasTriage([{ subject: hosxp, state: "lagging" }]).level).toBe("check");
   });

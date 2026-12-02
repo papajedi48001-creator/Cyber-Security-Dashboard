@@ -116,8 +116,12 @@ export function replicasTriage(
   if (replicas.length === 0) return { level: "unknown", text: "ยังไม่ได้ตั้งค่าการตรวจ replica" };
   const names = (states: string[]) =>
     replicas.filter((r) => states.includes(r.state)).map((r) => r.subject).join(", ");
-  const down = names(["broken", "unavailable"]);
-  if (down) return { level: "act", text: `replica หยุดทำงานหรือเชื่อมต่อไม่ได้: ${down}` };
+  // A stopped replica and an unreachable one need different fixes: the first is on the GDCC
+  // replica itself, the second is the monitoring path (tunnel) or the VM. Both need action.
+  const broken = names(["broken"]);
+  if (broken) return { level: "act", text: `replication หยุดทำงาน: ${broken}` };
+  const unreachable = names(["unavailable"]);
+  if (unreachable) return { level: "act", text: `Portal เชื่อมต่อไปตรวจไม่ได้ (ตรวจ tunnel และ VM GDCC): ${unreachable}` };
   const lagging = names(["lagging"]);
   if (lagging) return { level: "check", text: `replica ล่าช้าเกินเกณฑ์: ${lagging}` };
   const unknown = names(["stale", "not_configured"]);
