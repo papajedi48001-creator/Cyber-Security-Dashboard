@@ -14,7 +14,6 @@ import { replicaView } from "@/lib/replica/status";
 import { readFilesStatus } from "@/lib/backup-files/exchange";
 import { evaluateFilesStatus } from "@/lib/backup-files/status";
 import {
-  backupModuleTriage,
   backupsTriage,
   duoTriage,
   gdccFilesTriage,
@@ -74,15 +73,8 @@ export default async function OverviewPage() {
   const triageFor: Partial<Record<ModuleId, Triage>> = {
     incidents: incidentsTriage({ open: summary.open, attention: attention.length }),
     "log-sources": sourcesTriage({ connectorFresh: sources.connector.status === "fresh", statuses: sources.sources.map((s) => s.status) }),
-    // Roll-up of every backup source in use; tracked jobs count only when there are any.
-    "cloud-backup": backupModuleTriage({
-      jobsTracked: backupStatus.length,
-      jobs: backupsTriage({ healths: backupStatus.map((b) => b.health), unverified }),
-      parts: [
-        ...(config.gdccFiles ? [{ name: "ไฟล์ HOSxP ที่ GDCC", triage: gdccTriage }] : []),
-        ...(replicaStates.length ? [{ name: "Replica", triage: replicasTriage(replicaStates) }] : []),
-      ],
-    }),
+    // Tracked backup jobs only, and only when there are any: the GDCC files and replica have their own tiles.
+    ...(backupStatus.length > 0 ? { "cloud-backup": backupsTriage({ healths: backupStatus.map((b) => b.health), unverified }) } : {}),
     "db-replica": { level: "unknown", text: "ยังไม่มีรายงานจาก Replica Reporter" },
     "port-exposure": portsTriage({ scanStatus: portSnap.scan.status, openExposures: openExposures.length }),
     "cloud-waf": wafTriage({ status: wafSummary.status }),
@@ -95,7 +87,7 @@ export default async function OverviewPage() {
       const tiles = triage ? [{ href: m.href, name: m.name, triage }] : [];
       // The replica checks belong to the Backup module (its worker cycle and page tab).
       if (m.id === "cloud-backup")
-        tiles.push({ href: "/backups/files", name: "ไฟล์ Backup HOSxP ที่ GDCC", triage: gdccTriage }, { href: "/backups?tab=replica", name: "ฐานสำเนาที่ GDCC (Replica)", triage: replicasTriage(replicaStates) });
+        tiles.push({ href: "/backups/files", name: "HOSxP Backup >> GDCC", triage: gdccTriage }, { href: "/backups?tab=replica", name: "HOSxP Replicate >> GDCC", triage: replicasTriage(replicaStates) });
       return tiles;
     }),
     {
