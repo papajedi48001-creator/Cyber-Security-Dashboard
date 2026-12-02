@@ -12,6 +12,10 @@ A backup set is one ZIP and its table log, paired by the timestamp in the name:
 Rules:
 - Only sets whose ZIP directory can be read count as complete. A ZIP cut short
   (the backup stopped mid-write) never counts, so it cannot push a good set out.
+- A readable ZIP also has to be at least --min-bytes (1 GiB) and at least
+  --min-ratio (half) of the median size of the newest 7 readable ZIPs, the same
+  rule the GDCC upload uses. A backup that stopped early can leave a small but
+  readable ZIP; it is not counted either.
 - When there are at least --keep complete sets, every set older than the oldest
   kept complete set is deleted (ZIP and log). With fewer, nothing is deleted.
 - Files changed in the last --settle-minutes are never counted or deleted.
@@ -43,7 +47,8 @@ LOG_NAME = re.compile(r"^MySQL_backup_[A-Za-z0-9._-]+_(\d{14})_log\.txt$", re.IG
 
 
 class Options(object):
-    def __init__(self, folder, status, keep_count=15, settle_minutes=60, dry_run=False):
+    def __init__(self, folder, status, keep_count=15, settle_minutes=60, dry_run=False,
+                 min_bytes=1024 ** 3, min_ratio=0.5):
         if int(keep_count) < 1:
             raise ValueError("keep_count must be at least 1")
         self.folder = Path(folder)
@@ -51,6 +56,8 @@ class Options(object):
         self.keep_count = int(keep_count)
         self.settle_minutes = settle_minutes
         self.dry_run = dry_run
+        self.min_bytes = int(min_bytes)
+        self.min_ratio = float(min_ratio)
 
 
 def _utc(timestamp):
@@ -68,6 +75,14 @@ def zip_is_complete(path):
             return len(archive.infolist()) > 0
     except (zipfile.BadZipFile, OSError, ValueError):
         return False
+
+
+def _median(values):
+    if not values:
+        return 0
+    ordered = sorted(values)
+    middle = len(ordered) // 2
+    return ordered[middle] if len(ordered) % 2 else (ordered[middle - 1] + ordered[middle]) / 2
 
 
 def _scan(folder, settled_before):
@@ -130,9 +145,11 @@ def run(options, now=None):
         _write_status(options.status, _status(options, now, [], [], False, "backup folder not found"))
         return 2
     sets = _scan(options.folder, now - options.settle_minutes * 60)
-    complete = [(stamp, item["zip"][0], item["zip"][1]) for stamp, item in sets.items()
+    readable = [(stamp, item["zip"][0], item["zip"][1]) for stamp, item in sets.items()
                 if item["settled"] and item["zip"] and zip_is_complete(item["zip"][0])]
-    complete.sort(key=lambda row: row[0], reverse=True)
+    readable.sort(key=lambda row: row[0], reverse=True)
+    floor = max(options.min_bytes, int(_median([size for _, _, size in readable[:7]]) * options.min_ratio))
+    complete = [row for row in readable if row[2] >= floor]
     kept = complete[:options.keep_count]
     deleted, failed = [], 0
     if len(complete) >= options.keep_count:
@@ -163,9 +180,14 @@ def main(argv=None):
     parser.add_argument("--status", required=True, help="where to write the JSON status file")
     parser.add_argument("--keep", type=int, default=15, help="complete sets to keep (default 15)")
     parser.add_argument("--settle-minutes", type=int, default=60)
+    parser.add_argument("--min-bytes", type=int, default=1024 ** 3,
+                        help="smallest ZIP that counts as a complete set (default 1 GiB)")
+    parser.add_argument("--min-ratio", type=float, default=0.5,
+                        help="a ZIP must be at least this share of the median of the newest 7 (default 0.5)")
     parser.add_argument("--dry-run", action="store_true", help="report what would be deleted, delete nothing")
     args = parser.parse_args(argv)
-    return run(Options(args.folder, args.status, args.keep, args.settle_minutes, args.dry_run))
+    return run(Options(args.folder, args.status, args.keep, args.settle_minutes, args.dry_run,
+                       args.min_bytes, args.min_ratio))
 
 
 if __name__ == "__main__":

@@ -41,16 +41,16 @@ class RetentionTestCase(unittest.TestCase):
     def tearDown(self):
         self.tmp.cleanup()
 
-    def add_set(self, day, complete=True, age_minutes=600):
-        make_zip(self.folder, zip_name(day), 2048, age_minutes, complete=complete)
+    def add_set(self, day, complete=True, age_minutes=600, size=2048):
+        make_zip(self.folder, zip_name(day), size, age_minutes, complete=complete)
         log = self.folder / log_name(day)
         log.write_text("Start Backup Table : zbm_rpst_name\n")
         stamp = NOW - age_minutes * 60
         os.utime(log, (stamp, stamp))
 
-    def run_job(self, keep=3, dry_run=False):
-        return nr.run(nr.Options(self.folder, self.status, keep_count=keep, settle_minutes=60, dry_run=dry_run),
-                      now=NOW)
+    def run_job(self, keep=3, dry_run=False, min_bytes=0):
+        return nr.run(nr.Options(self.folder, self.status, keep_count=keep, settle_minutes=60, dry_run=dry_run,
+                                 min_bytes=min_bytes), now=NOW)
 
     def names(self):
         return sorted(p.name for p in self.folder.iterdir())
@@ -76,6 +76,32 @@ class RetentionTestCase(unittest.TestCase):
             self.assertNotIn(zip_name(day), names)
             self.assertNotIn(log_name(day), names)
         self.assertEqual(self.read_status()["complete_sets"], 3)
+
+    def test_a_zip_far_smaller_than_the_others_does_not_count(self):
+        # A backup that stopped early can still leave a readable ZIP, only much smaller.
+        for day in range(20, 26):
+            self.add_set(day, size=(300 if day == 24 else 2048))
+        self.run_job(keep=3)
+        names = self.names()
+        for day in (22, 23, 24, 25):
+            self.assertIn(zip_name(day), names)
+        for day in (20, 21):
+            self.assertNotIn(zip_name(day), names)
+        status = self.read_status()
+        self.assertEqual([s["date"] for s in status["sets"]], ["2026-11-25", "2026-11-23", "2026-11-22"])
+
+    def test_a_zip_below_the_minimum_size_does_not_count(self):
+        for day in range(20, 26):
+            self.add_set(day, size=(2048 if day != 25 else 1500))
+        self.run_job(keep=3, min_bytes=2000)
+        status = self.read_status()
+        self.assertEqual([s["date"] for s in status["sets"]], ["2026-11-24", "2026-11-23", "2026-11-22"])
+        self.assertIn(zip_name(25), self.names())
+
+    def test_the_default_minimum_is_one_gib(self):
+        options = nr.Options(self.folder, self.status)
+        self.assertEqual(options.min_bytes, 1024 ** 3)
+        self.assertEqual(options.min_ratio, 0.5)
 
     def test_deletes_nothing_when_there_are_fewer_complete_sets_than_keep(self):
         for day in range(20, 24):
