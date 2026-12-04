@@ -46,6 +46,7 @@ import argparse
 import contextlib
 import datetime as dt
 import fcntl
+import grp
 import hashlib
 import json
 import os
@@ -71,7 +72,7 @@ HISTORY = 7
 
 class UploadOptions(object):
     def __init__(self, source, state, outbox, destination, key, settle_minutes=30, lookback_days=2,
-                 min_bytes=1024 ** 3, min_ratio=0.5, env=None, files=None):
+                 min_bytes=1024 ** 3, min_ratio=0.5, env=None, files=None, nas_status=None):
         self.source = Path(source)
         self.state = Path(state)
         self.outbox = Path(outbox)
@@ -83,11 +84,12 @@ class UploadOptions(object):
         self.min_ratio = min_ratio
         self.env = dict(os.environ if env is None else env)
         self.files = list(files) if files else None
+        self.nas_status = Path(nas_status) if nas_status else None
 
 
 class StoreOptions(object):
     def __init__(self, inbox, store, keep_min=2, max_use_percent=85.0, requests_dir=None, status_path=None,
-                 history_path=None):
+                 history_path=None, reader_group=None):
         self.inbox = Path(inbox)
         self.store = Path(store)
         self.keep_min = keep_min
@@ -95,6 +97,8 @@ class StoreOptions(object):
         self.requests_dir = Path(requests_dir) if requests_dir else None
         self.status_path = Path(status_path) if status_path else None
         self.history_path = Path(history_path) if history_path else None
+        # ADR 0017: the read-only hosxp-restore account's group may read stored files. Unknown names fail early.
+        self.reader_gid = grp.getgrnam(reader_group).gr_gid if reader_group else None
 
 
 class SyncOptions(object):
@@ -238,6 +242,45 @@ def _baseline(state):
     return sizes[len(sizes) // 2]
 
 
+NAS_STATUS_MAX_BYTES = 256 * 1024
+
+
+def _sftp_command(options):
+    return ["sftp", "-b", "-", "-i", options.key, "-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=yes",
+            "-o", "ServerAliveInterval=30", options.destination]
+
+
+def send_nas_status(options):
+    """Send the NAS retention status file (written on the NAS by nas_backup_retention.py) to the
+    GDCC inbox under a fixed name, replacing the previous one. Returns an error string or None."""
+    try:
+        if options.nas_status.stat().st_size > NAS_STATUS_MAX_BYTES:
+            return "status file too large"
+        raw = options.nas_status.read_bytes()
+        data = json.loads(raw.decode("utf-8"))
+    except OSError:
+        return "status file not readable"
+    except ValueError:  # includes UnicodeDecodeError
+        return "status file is not JSON"
+    if not isinstance(data, dict):
+        return "status file is not a JSON object"
+    with tempfile.TemporaryDirectory() as work:
+        local = Path(work) / NAS_STATUS_UPLOAD
+        local.write_bytes(raw)
+        part = "{}/.{}.part".format(REMOTE_INBOX, NAS_STATUS_UPLOAD)
+        batch = "\n".join([
+            "-rm " + part,
+            "put {} {}".format(local, part),
+            "rename {} {}/{}".format(part, REMOTE_INBOX, NAS_STATUS_UPLOAD),
+        ]) + "\n"
+        try:
+            result = subprocess.run(_sftp_command(options), input=batch, env=options.env, stdout=subprocess.PIPE,
+                                    stderr=subprocess.PIPE, universal_newlines=True, timeout=600, check=False)
+        except (OSError, subprocess.TimeoutExpired) as exc:
+            return exc.__class__.__name__
+    return None if result.returncode == 0 else redact(result.stderr, options.destination)
+
+
 def _sftp(options, local, sidecar, name):
     part, sum_part = "{}/.{}.part".format(REMOTE_INBOX, name), "{}/.{}.sha256.part".format(REMOTE_INBOX, name)
     batch = "\n".join([
@@ -247,9 +290,7 @@ def _sftp(options, local, sidecar, name):
         "rename {} {}/{}.sha256".format(sum_part, REMOTE_INBOX, name),
         "rename {} {}/{}".format(part, REMOTE_INBOX, name),
     ]) + "\n"
-    command = ["sftp", "-b", "-", "-i", options.key, "-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=yes",
-               "-o", "ServerAliveInterval=30", options.destination]
-    return subprocess.run(command, input=batch, env=options.env, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+    return subprocess.run(_sftp_command(options), input=batch, env=options.env, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                           universal_newlines=True, timeout=SFTP_TIMEOUT_SECONDS, check=False)
 
 
@@ -311,6 +352,13 @@ def _upload(options, now):
     _save_state(options.state, state)
     if rows:
         _write_evidence(options.outbox, rows)
+    if options.nas_status is not None:
+        error = send_nas_status(options)
+        if error:
+            log("nas_status.failed", detail=error)
+            status = 1
+        else:
+            log("nas_status.sent")
     return status
 
 
@@ -486,9 +534,13 @@ def store(options, disk_used_percent=disk_used_percent, on_delete=None, now=None
         os.replace(str(entry), str(target))
         os.replace(str(sidecar), str(options.store / sidecar.name))
         for moved in (target, options.store / sidecar.name):
-            os.chmod(str(moved), 0o600)
-            if os.geteuid() == 0:
-                os.chown(str(moved), 0, 0)
+            if options.reader_gid is None:
+                os.chmod(str(moved), 0o600)
+                if os.geteuid() == 0:
+                    os.chown(str(moved), 0, 0)
+            else:
+                os.chown(str(moved), 0 if os.geteuid() == 0 else -1, options.reader_gid)
+                os.chmod(str(moved), 0o640)
         result["stored"].append(entry.name)
         log("store.stored", file=entry.name, size_bytes=target.stat().st_size)
     if options.requests_dir and options.requests_dir.is_dir():
@@ -581,6 +633,7 @@ def main(argv=None):
     up.add_argument("--file", action="append", dest="files", metavar="NAME",
                     help="manual upload: send this file (or the backup of this YYYY-MM-DD) from --source now, "
                          "even if old or sent before (repeatable)")
+    up.add_argument("--nas-status", help="NAS retention status JSON to send to GDCC on every run")
     st = sub.add_parser("store", help="GDCC VM: verify uploads, move them to the store, prune when full")
     st.add_argument("--inbox", required=True)
     st.add_argument("--store", required=True)
@@ -589,6 +642,7 @@ def main(argv=None):
     st.add_argument("--requests-dir", help="approved destroy requests pushed by the Portal (ADR 0011)")
     st.add_argument("--status", help="status file the Portal fetches (ADR 0011)")
     st.add_argument("--history", help="root-only record of pruning and request outcomes")
+    st.add_argument("--reader-group", help="group of the read-only hosxp-restore account (ADR 0017)")
     sy = sub.add_parser("sync", help="Portal server: push approved requests, fetch the GDCC status")
     sy.add_argument("--outbox", required=True)
     sy.add_argument("--status-file", required=True)
@@ -598,14 +652,14 @@ def main(argv=None):
     if args.command == "upload":
         return upload(UploadOptions(args.source, args.state, args.outbox, args.destination, args.key,
                                     args.settle_minutes, args.lookback_days, int(args.min_gib * 1024 ** 3),
-                                    args.min_ratio, files=args.files))
+                                    args.min_ratio, files=args.files, nas_status=args.nas_status))
     if args.command == "store":
         for path in (args.inbox, args.store):
             if not os.path.isdir(path):
                 log("store.error", message="directory missing (encrypted volume locked?)", path=path)
                 return 2
         store(StoreOptions(args.inbox, args.store, args.keep_min, args.max_use_percent, args.requests_dir, args.status,
-                           args.history))
+                           args.history, args.reader_group))
         return 0
     if args.command == "sync":
         return sync(SyncOptions(args.outbox, args.status_file, args.destination, args.key))

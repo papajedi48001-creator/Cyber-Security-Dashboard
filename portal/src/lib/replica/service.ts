@@ -16,9 +16,13 @@ export const PORTAL_REPLICA: ReplicaTarget = { source: "portal-db-replica", subj
 export const HOSXP_REPLICA: ReplicaTarget = { source: "hosxp-db-replica", subject: "ฐานข้อมูล HOSxP" };
 export const REPLICA_SOURCE = PORTAL_REPLICA.source;
 
-/** The Portal replica is always listed (so an unset monitor shows "not configured"); HOSxP only when its connection is set. */
-export function replicaTargets(connections: { portalConnection: string; hosxpConnection?: string }) {
-  const targets: (ReplicaTarget & { connection: string })[] = [{ ...PORTAL_REPLICA, connection: connections.portalConnection }];
+/**
+ * The Portal replica is listed (so an unset monitor shows "not configured") unless its check is
+ * turned off (portalConnection null); HOSxP only when its connection is set.
+ */
+export function replicaTargets(connections: { portalConnection: string | null; hosxpConnection?: string }) {
+  const targets: (ReplicaTarget & { connection: string })[] = [];
+  if (connections.portalConnection !== null) targets.push({ ...PORTAL_REPLICA, connection: connections.portalConnection });
   if (connections.hosxpConnection !== undefined) targets.push({ ...HOSXP_REPLICA, connection: connections.hosxpConnection });
   return targets;
 }
@@ -59,12 +63,15 @@ export function createReplicaMonitor({
       try {
         observation = evaluateReplicaStatus(await fetchStatus());
       } catch (error) {
-        observation = { state: "unavailable", lagSeconds: null, ioRunning: false, sqlRunning: false, error: sanitizeReplicaError(error) };
+        observation = { state: "unavailable", lagSeconds: null, ioRunning: false, sqlRunning: false, error: sanitizeReplicaError(error), binlog: null };
       }
       const previous = await store.latest();
       const checkedAt = clock();
       const consecutiveFailures = observation.state === "healthy" ? 0 : (previous?.consecutiveFailures ?? 0) + 1;
-      const check: ReplicaCheck = { ...observation, consecutiveFailures, checkedAt };
+      // Without a fresh position, keep the last known one and when it was read.
+      const binlog = observation.binlog ?? previous?.binlog ?? null;
+      const binlogAt = observation.binlog ? checkedAt : (previous?.binlogAt ?? null);
+      const check: ReplicaCheck = { ...observation, binlog, binlogAt, consecutiveFailures, checkedAt };
       await store.save(check);
       const finding =
         observation.state !== "healthy" && consecutiveFailures >= REPLICA_INCIDENT_AFTER_CHECKS

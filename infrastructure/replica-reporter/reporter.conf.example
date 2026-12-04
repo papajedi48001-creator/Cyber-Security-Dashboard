@@ -1,0 +1,15 @@
+# /etc/replica-reporter/reporter.conf  (root:root 0600) - copy of this example, never committed with real values.
+# Portal report endpoint (deploy/local publishes it on REPORT_PORT, default 8089)
+PORTAL_URL=http://portal.example.internal:8089/api/replica-reports
+# Pair name shown on the page; both sides of one pair use the same name
+PAIR=hos-local
+# master or replica
+SIDE=replica
+# Replica side: replication connection name ("" for the unnamed default)
+CONNECTION=hosxp
+# Replica side: databases this replica copies, comma separated; empty = read the connection's filter, or all
+REPLICATED_DATABASES=
+DATADIR=/var/lib/mysql
+# Monitor account ([client] user/password/socket) and the Portal token; both root-only files
+DB_DEFAULTS=/etc/replica-reporter/my.cnf
+TOKEN_FILE=/etc/replica-reporter/token

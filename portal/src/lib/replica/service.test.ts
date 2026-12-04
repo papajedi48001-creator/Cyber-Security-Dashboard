@@ -47,6 +47,16 @@ describe("replica monitor", () => {
     expect((await m.check()).finding).not.toBeNull();
   });
 
+  it("keeps the last known binlog position and its time when a check cannot read one", async () => {
+    const positioned = { ...ok, Master_Log_File: "mysql-bin.001254", Read_Master_Log_Pos: 10, Relay_Master_Log_File: "mysql-bin.001254", Exec_Master_Log_Pos: 10 };
+    const { m } = monitor([positioned, new Error("connect ECONNREFUSED")]);
+    const first = (await m.check()).check;
+    expect(first.binlog?.readFile).toBe("mysql-bin.001254");
+    expect(first.binlogAt).toEqual(NOW);
+    const second = (await m.check()).check;
+    expect(second).toMatchObject({ state: "unavailable", binlog: first.binlog, binlogAt: NOW });
+  });
+
   it("names the HOSxP replica in its finding", async () => {
     const { m } = monitor([broken, broken], HOSXP_REPLICA);
     await m.check();
@@ -62,5 +72,10 @@ describe("replicaTargets", () => {
       { ...PORTAL_REPLICA, connection: "portal" },
       { ...HOSXP_REPLICA, connection: "hosxp" },
     ]);
+  });
+
+  it("leaves out the Portal replica when its check is turned off", () => {
+    expect(replicaTargets({ portalConnection: null, hosxpConnection: "hosxp" })).toEqual([{ ...HOSXP_REPLICA, connection: "hosxp" }]);
+    expect(replicaTargets({ portalConnection: null })).toEqual([]);
   });
 });
