@@ -7,6 +7,7 @@ import { STATUS_LABELS } from "@/lib/incidents/service";
 import { loadSummary } from "@/lib/reporting/incident-summary";
 import { getServices } from "@/lib/server/context";
 import { requirePageSession } from "@/lib/server/session";
+import { replicaView } from "@/lib/replica/status";
 import { getSourceOverview } from "@/lib/sources";
 import {
   backupsTriage,
@@ -14,6 +15,7 @@ import {
   incidentsTriage,
   notificationsTriage,
   portsTriage,
+  replicasTriage,
   sourcesTriage,
   TRIAGE_LABELS,
   wafTriage,
@@ -32,7 +34,7 @@ function Tile({ href, name, triage }: { href: string; name: string; triage: Tria
 
 export default async function OverviewPage() {
   const session = await requirePageSession("incident.read");
-  const { config, incidents, notifier, backups, ports, waf, duo } = getServices();
+  const { config, incidents, notifier, backups, ports, waf, duo, replicas } = getServices();
   const now = new Date();
   const [portSnap, wafSummary, duoStatus] = await Promise.all([
     ports.getSnapshot(session.user),
@@ -40,11 +42,12 @@ export default async function OverviewPage() {
     duo.getStatus(session.user),
   ]);
   const openExposures = portSnap.exposures.filter((f) => f.classification === "UNAPPROVED" || f.classification === "EXCEPTION_EXPIRED");
-  const [open, sources, failures, backupStatus] = await Promise.all([
+  const [open, sources, failures, backupStatus, replicaStates] = await Promise.all([
     incidents.listIncidents(session.user, { view: "open" }),
     getSourceOverview(prisma, session.user, config.wazuh.pollIntervalSeconds, now),
     notifier.openFailures(),
     backups.listBackupStatus(session.user),
+    Promise.all(replicas.map(async (r) => replicaView(r.configured ? await r.store.latest() : null, r.configured, now).state)),
   ]);
   const backupProblems = backupStatus.filter((b) => b.health !== "ok");
   const unverified = backupStatus.filter((b) => b.recovery !== "verified").length;
@@ -60,6 +63,7 @@ export default async function OverviewPage() {
       triage: sourcesTriage({ connectorFresh: sources.connector.status === "fresh", statuses: sources.sources.map((s) => s.status) }),
     },
     { href: "/backups", name: "Backup", triage: backupsTriage({ healths: backupStatus.map((b) => b.health), unverified }) },
+    { href: "/backups", name: "Replica ฐานข้อมูล", triage: replicasTriage({ states: replicaStates }) },
     { href: "/port-monitor", name: "พอร์ตเปิดสู่ภายนอก", triage: portsTriage({ scanStatus: portSnap.scan.status, openExposures: openExposures.length }) },
     { href: "/web-application-firewall", name: "WAF", triage: wafTriage({ status: wafSummary.status }) },
     { href: "/duo", name: "Duo", triage: duoTriage({ state: duoStatus.state as Parameters<typeof duoTriage>[0]["state"] }) },

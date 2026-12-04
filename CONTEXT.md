@@ -204,6 +204,10 @@ _Avoid_: การสแกนเครือข่ายภายใน, กา
 สำเนา Portal MariaDB แบบอ่านอย่างเดียวบน VM ใน GDCC ที่ตามข้อมูลด้วย replication ต่อเนื่อง ใช้ลดข้อมูลสูญหายเมื่อ Portal Application Server เสียหาย ไม่สลับอัตโนมัติ และไม่ใช้แทน Backup (ADR 0009)
 _Avoid_: HA, Standby Portal, Backup
 
+**In-hospital HOSxP Replica**:
+สำเนา HOSxP MariaDB ทุกฐานข้อมูลแบบอ่านอย่างเดียวบนเซิร์ฟเวอร์ในโรงพยาบาล แยกจากสำเนาที่ GDCC (ADR 0010) Portal ตรวจเฉพาะสถานะ replication ด้วยบัญชี monitor ไม่สลับอัตโนมัติ และไม่ใช้แทน Backup (ADR 0012)
+_Avoid_: HA, Standby HOSxP, Backup
+
 **Backup Evidence Inbox**:
 ไดเรกทอรีบน Portal Application Server ที่รับไฟล์ผล backup (CSV) จากเครื่องต่างๆ ให้ worker นำเข้าเป็น Backup Evidence อัตโนมัติ
 _Avoid_: Backup File, ที่เก็บ backup

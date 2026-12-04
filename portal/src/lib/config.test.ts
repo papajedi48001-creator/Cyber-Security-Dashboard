@@ -144,6 +144,20 @@ describe("loadConfig", () => {
     expectConfigError({ ...VALID_ENV, HOSXP_REPLICA_CONNECTION: "hosxp" }, "PORTAL_REPLICA_MONITOR_URL");
   });
 
+  it("monitors the in-hospital HOSxP replica only with its own mysql URL", () => {
+    expect(loadConfig(VALID_ENV).localReplica).toBeUndefined();
+    const url = "mysql://portal-monitor:secret-local-password@198.51.100.52:3306/";
+    expect(loadConfig({ ...VALID_ENV, HOSXP_LOCAL_REPLICA_MONITOR_URL: url }).localReplica).toEqual({ monitorUrl: url, connection: "hosxp" });
+    expect(
+      loadConfig({ ...VALID_ENV, HOSXP_LOCAL_REPLICA_MONITOR_URL: url, HOSXP_LOCAL_REPLICA_CONNECTION: "hos_local" }).localReplica,
+    ).toEqual({ monitorUrl: url, connection: "hos_local" });
+    expect(loadConfig({ ...VALID_ENV, HOSXP_LOCAL_REPLICA_MONITOR_URL: "", HOSXP_LOCAL_REPLICA_CONNECTION: "" }).localReplica).toBeUndefined();
+    const error = expectConfigError({ ...VALID_ENV, HOSXP_LOCAL_REPLICA_MONITOR_URL: "https://secret-local-password@x" }, "HOSXP_LOCAL_REPLICA_MONITOR_URL");
+    expect(error.message).not.toContain("secret-local-password");
+    expectConfigError({ ...VALID_ENV, HOSXP_LOCAL_REPLICA_MONITOR_URL: url, HOSXP_LOCAL_REPLICA_CONNECTION: "hos xp;" }, "HOSXP_LOCAL_REPLICA_CONNECTION");
+    expectConfigError({ ...VALID_ENV, HOSXP_LOCAL_REPLICA_CONNECTION: "hosxp" }, "HOSXP_LOCAL_REPLICA_MONITOR_URL");
+  });
+
   it("configures the Cloudflare connector only with a valid zone", () => {
     expect(loadConfig(VALID_ENV).cloudflare).toBeUndefined();
     const zone = "0123456789abcdef0123456789abcdef";

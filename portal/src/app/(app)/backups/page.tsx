@@ -36,6 +36,7 @@ export default async function BackupsPage({ searchParams }: { searchParams: Prom
     services.replicas.map(async (target) => ({
       source: target.source,
       subject: target.subject,
+      site: target.site,
       view: replicaView(target.configured ? await target.store.latest() : null, target.configured, now),
     })),
   );
@@ -89,9 +90,9 @@ export default async function BackupsPage({ searchParams }: { searchParams: Prom
         </table>
       </div>
 
-      {replicas.map(({ source, subject, view }) => (
+      {replicas.map(({ source, subject, site, view }) => (
         <div key={source} className="card" aria-labelledby={`${source}-heading`}>
-          <h2 id={`${source}-heading`}>Replica {subject} ที่ GDCC</h2>
+          <h2 id={`${source}-heading`}>Replica {subject} {site}</h2>
           <p>
             สถานะ: <strong className={REPLICA[view.state].className}>{REPLICA[view.state].text}</strong>
             {view.check && (

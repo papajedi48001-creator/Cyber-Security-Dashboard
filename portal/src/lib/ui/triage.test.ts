@@ -5,6 +5,7 @@ import {
   incidentsTriage,
   notificationsTriage,
   portsTriage,
+  replicasTriage,
   sourcesTriage,
   wafTriage,
 } from "./triage";
@@ -100,5 +101,23 @@ describe("notificationsTriage", () => {
   });
   it("is calm when channels are configured and delivering", () => {
     expect(notificationsTriage({ channels: 1, failures: 0 }).level).toBe("ok");
+  });
+});
+
+describe("replicasTriage", () => {
+  it("asks for action when a replica is broken or unreachable", () => {
+    for (const bad of ["broken", "unavailable"] as const)
+      expect(replicasTriage({ states: ["healthy", bad] }).level).toBe("act");
+  });
+  it("asks for a check when a replica lags", () => {
+    expect(replicasTriage({ states: ["healthy", "lagging"] }).level).toBe("check");
+  });
+  it("is unknown when a check is stale or a replica is not configured", () => {
+    expect(replicasTriage({ states: ["healthy", "stale"] }).level).toBe("unknown");
+    expect(replicasTriage({ states: ["not_configured"] }).level).toBe("unknown");
+    expect(replicasTriage({ states: [] }).level).toBe("unknown");
+  });
+  it("is calm only when every replica is healthy", () => {
+    expect(replicasTriage({ states: ["healthy", "healthy"] })).toEqual({ level: "ok", text: "ทำงานปกติครบ 2 ชุด" });
   });
 });
