@@ -39,7 +39,7 @@ export interface Services {
   waf: WafService;
   duo: DuoManualCheckService;
   /** GDCC replica connections (Portal always, HOSxP when set): latest stored check, written by the worker. */
-  replicas: (ReplicaTarget & { connection: string; configured: boolean; store: ReplicaStore })[];
+  replicas: (ReplicaTarget & { connection: string; monitorUrl?: string; configured: boolean; store: ReplicaStore })[];
 }
 
 let services: Services | undefined;
@@ -89,9 +89,9 @@ export function getServices(): Services {
       audit,
     }),
     duo: createDuoManualCheckService({ store: new PrismaDuoCheckStore(prisma), audit }),
-    replicas: replicaTargets(config.replicaConnections).map((target) => ({
+    replicas: replicaTargets(config).map((target) => ({
       ...target,
-      configured: Boolean(config.replicaMonitorUrl),
+      configured: Boolean(target.monitorUrl),
       store: new PrismaReplicaStore(prisma, target.source),
     })),
   };

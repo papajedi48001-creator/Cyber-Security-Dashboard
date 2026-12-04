@@ -29,6 +29,8 @@ export interface PortalConfig {
   replicaMonitorUrl?: string;
   /** Replication connection names on the GDCC replica: "" is the unnamed default; HOSxP is monitored only when set (ADR 0010). */
   replicaConnections: { portalConnection: string; hosxpConnection?: string };
+  /** Monitor-only account and connection name on the in-hospital HOSxP replica server; monitored only when set (ADR 0012). */
+  localReplica?: { monitorUrl: string; connection: string };
 }
 
 /** Thrown at startup. Names the variables at fault and never includes their values. */
@@ -154,6 +156,12 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
   const portalConnection = connectionName("PORTAL_REPLICA_CONNECTION") ?? "";
   const hosxpConnection = connectionName("HOSXP_REPLICA_CONNECTION") || undefined;
   if (hosxpConnection && !replicaMonitorUrl) fail("PORTAL_REPLICA_MONITOR_URL", "is required when HOSXP_REPLICA_CONNECTION is set");
+  const localMonitorUrl = env.HOSXP_LOCAL_REPLICA_MONITOR_URL?.trim() || undefined;
+  if (localMonitorUrl && !/^mysql:\/\//.test(localMonitorUrl))
+    fail("HOSXP_LOCAL_REPLICA_MONITOR_URL", "must be a mysql:// URL for the replica monitor account");
+  const localConnection = connectionName("HOSXP_LOCAL_REPLICA_CONNECTION") || undefined;
+  if (localConnection !== undefined && !localMonitorUrl)
+    fail("HOSXP_LOCAL_REPLICA_MONITOR_URL", "is required when HOSXP_LOCAL_REPLICA_CONNECTION is set");
 
   if (problems.length) throw new ConfigError(variables, problems);
 
@@ -178,5 +186,6 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
     gdccFiles: gdccStatusPath ? { statusPath: gdccStatusPath, ...(gdccRequestsOutbox ? { requestsOutbox: gdccRequestsOutbox } : {}) } : undefined,
     replicaMonitorUrl,
     replicaConnections: hosxpConnection ? { portalConnection, hosxpConnection } : { portalConnection },
+    localReplica: localMonitorUrl ? { monitorUrl: localMonitorUrl, connection: localConnection ?? "hosxp" } : undefined,
   };
 }

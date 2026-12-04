@@ -57,6 +57,21 @@ export function backupsTriage({
   return { level: "ok", text: `สำรองตามรอบและทดสอบกู้คืนแล้ว ${healths.length} งาน` };
 }
 
+export function replicasTriage({
+  states,
+}: {
+  states: ("healthy" | "lagging" | "broken" | "unavailable" | "stale" | "not_configured")[];
+}): Triage {
+  if (states.length === 0) return { level: "unknown", text: "ยังไม่ได้ตั้งค่าการตรวจ replica" };
+  const down = states.filter((s) => s === "broken" || s === "unavailable").length;
+  if (down > 0) return { level: "act", text: `หยุดทำงานหรือเชื่อมต่อไม่ได้ ${down} จาก ${states.length} ชุด` };
+  const unknown = states.filter((s) => s === "stale" || s === "not_configured").length;
+  if (unknown > 0) return { level: "unknown", text: `ไม่ทราบสถานะ ${unknown} จาก ${states.length} ชุด` };
+  const lagging = states.filter((s) => s === "lagging").length;
+  if (lagging > 0) return { level: "check", text: `ล่าช้า ${lagging} จาก ${states.length} ชุด` };
+  return { level: "ok", text: `ทำงานปกติครบ ${states.length} ชุด` };
+}
+
 export function portsTriage({
   scanStatus,
   openExposures,

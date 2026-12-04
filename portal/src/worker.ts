@@ -1,7 +1,8 @@
 // Portal background worker: run beside the web process (`npm run worker`).
 // Polls Wazuh, opens incidents, watches source health and port exposure, sends
 // notifications, and (when configured) imports GDCC backup evidence, checks
-// each connection of the GDCC database replica (Portal, HOSxP), and hands held
+// each connection of the GDCC database replica (Portal, HOSxP) and the
+// in-hospital HOSxP replica, and hands held
 // HOSxP backup file requests to GDCC.
 
 import { randomUUID } from "node:crypto";
@@ -32,13 +33,19 @@ const log = (event: string, detail: Record<string, unknown>) =>
 const { config, audit, incidents, notifier, ports, waf, backups, backupFiles, replicas } = getServices();
 const inbox = config.backupEvidenceInbox;
 const gdccFiles = config.gdccFiles;
-const readReplica = config.replicaMonitorUrl ? replicaStatusReader(config.replicaMonitorUrl) : null;
-const replicaMonitors = readReplica
-  ? replicas.map((target) => ({
-      source: target.source,
-      check: createReplicaMonitor({ target, fetchStatus: readReplica(target.connection), store: target.store }).check,
-    }))
-  : [];
+// One reader per monitor URL: the GDCC replica serves several connections, the in-hospital replica its own.
+const readers = new Map<string, ReturnType<typeof replicaStatusReader>>();
+const readerFor = (url: string) => readers.get(url) ?? readers.set(url, replicaStatusReader(url)).get(url)!;
+const replicaMonitors = replicas.flatMap((target) =>
+  target.monitorUrl
+    ? [
+        {
+          source: target.source,
+          check: createReplicaMonitor({ target, fetchStatus: readerFor(target.monitorUrl)(target.connection), store: target.store }).check,
+        },
+      ]
+    : [],
+);
 const source = createIndexerClient({
   baseUrl: config.wazuh.indexerUrl,
   username: config.wazuh.username,
