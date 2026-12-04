@@ -181,3 +181,15 @@ export function sortBoard<T extends { triage: Triage; group?: string }>(tiles: T
     .sort((a, b) => rank(a.tile) - rank(b.tile) || first(a.tile) - first(b.tile) || a.index - b.index)
     .map(({ tile }) => tile);
 }
+
+/** MariaDB Replica module tile (ADR 0016): the worst pair. No reports, or only stale ones, is unknown. */
+export function dbReplicaTriage(pairs: { pair: string; state: "healthy" | "lagging" | "broken" | "stale" | "waiting" }[]): Triage {
+  if (pairs.length === 0) return { level: "unknown", text: "ยังไม่มีรายงานจาก Replica Reporter" };
+  const broken = pairs.filter((p) => p.state === "broken");
+  if (broken.length) return { level: "act", text: `replica หยุดทำงาน: ${broken.map((p) => p.pair).join(", ")}` };
+  const unknown = pairs.filter((p) => p.state === "stale" || p.state === "waiting");
+  if (unknown.length) return { level: "unknown", text: `ไม่มีรายงานล่าสุด: ${unknown.map((p) => p.pair).join(", ")}` };
+  const lagging = pairs.filter((p) => p.state === "lagging");
+  if (lagging.length) return { level: "check", text: `ล่าช้า: ${lagging.map((p) => p.pair).join(", ")}` };
+  return { level: "ok", text: `ทำสำเนาปกติ ${pairs.length} คู่` };
+}

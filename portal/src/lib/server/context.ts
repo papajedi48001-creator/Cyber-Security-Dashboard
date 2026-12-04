@@ -29,6 +29,7 @@ import { createConnectorSettings, type ConnectorSettings } from "../settings/con
 import { createSecretBox } from "../settings/secrets";
 import { createModuleSettingsService, type ModuleSettingsService } from "../modules/settings";
 import { PrismaReplicaStore } from "../db/replica-store";
+import { PrismaDbReplicaReportStore } from "../db/db-replica-report-store";
 import { replicaTargets, type ReplicaStore, type ReplicaTarget } from "../replica/service";
 
 export interface Services {
@@ -49,6 +50,8 @@ export interface Services {
   connectors: ConnectorSettings;
   /** GDCC replica connections (Portal always, HOSxP when set): latest stored check, written by the worker. */
   replicas: (ReplicaTarget & { connection: string; configured: boolean; store: ReplicaStore })[];
+  /** MariaDB Replica module (ADR 0016): latest report per pair and side, written by the report endpoint. */
+  replicaReports: PrismaDbReplicaReportStore;
 }
 
 let services: Services | undefined;
@@ -123,6 +126,7 @@ export function getServices(): Services {
       configured: Boolean(config.replicaMonitorUrl),
       store: new PrismaReplicaStore(prisma, target.source),
     })),
+    replicaReports: new PrismaDbReplicaReportStore(prisma),
   };
   return services;
 }

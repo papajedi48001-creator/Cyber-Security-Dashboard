@@ -385,6 +385,18 @@ model AuditRecord {
 }
 
 // Latest check of the GDCC Portal database replica (ADR 0009); one row per replica.
+/// Latest Replica Status Report per pair and side (ADR 0016). No row data: sizes, counts and replication status only.
+model DbReplicaReport {
+  pair        String   @db.VarChar(64)
+  side        String   @db.VarChar(8)
+  host        String   @db.VarChar(128)
+  generatedAt DateTime
+  receivedAt  DateTime
+  report      String   @db.MediumText
+
+  @@id([pair, side])
+}
+
 model ReplicaCheck {
   name                String   @id @db.VarChar(64)
   state               String   @db.VarChar(16)

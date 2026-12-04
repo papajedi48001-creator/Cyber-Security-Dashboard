@@ -35,6 +35,8 @@ export interface PortalConfig {
    * check off (PORTAL_REPLICA_CONNECTION=off); HOSxP is monitored only when set (ADR 0010).
    */
   replicaConnections: { portalConnection: string | null; hosxpConnection?: string };
+  /** Bearer token the Replica Reporters send with each report (ADR 0016); reports are refused without it. */
+  replicaReportToken?: string;
 }
 
 /** Thrown at startup. Names the variables at fault and never includes their values. */
@@ -170,6 +172,10 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
   const hosxpConnection = connectionName("HOSXP_REPLICA_CONNECTION") || undefined;
   if (hosxpConnection && !replicaMonitorUrl) fail("PORTAL_REPLICA_MONITOR_URL", "is required when HOSXP_REPLICA_CONNECTION is set");
 
+  const replicaReportToken = env.REPLICA_REPORT_TOKEN?.trim() || undefined;
+  if (replicaReportToken && !/^[A-Za-z0-9_-]{32,128}$/.test(replicaReportToken))
+    fail("REPLICA_REPORT_TOKEN", "must be 32-128 letters, digits, _ or - (openssl rand -hex 32)");
+
   if (problems.length) throw new ConfigError(variables, problems);
 
   return {
@@ -200,5 +206,6 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
       : undefined,
     replicaMonitorUrl,
     replicaConnections: hosxpConnection ? { portalConnection, hosxpConnection } : { portalConnection },
+    replicaReportToken,
   };
 }

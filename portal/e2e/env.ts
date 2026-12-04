@@ -13,6 +13,7 @@ export const E2E_ENV: Record<string, string> = {
   WAZUH_INDEXER_PASSWORD: "e2e-only",
   GDCC_FILES_STATUS_PATH: `${process.cwd()}/e2e/.gdcc/status.json`,
   GDCC_FILES_REQUESTS_OUTBOX: `${process.cwd()}/e2e/.gdcc/requests`,
+  REPLICA_REPORT_TOKEN: "e2e-replica-report-token-not-a-secret-0000",
 };
 
 export const E2E_PASSWORD = "e2e-Password-2026!";
