@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   backupModuleTriage,
   backupsTriage,
+  dbReplicaTriage,
   duoTriage,
   gdccFilesTriage,
   incidentsTriage,
@@ -230,5 +231,17 @@ describe("sortBoard", () => {
   it("puts the worst first and keeps a group's tiles side by side at its worst level", () => {
     const sorted = sortBoard([t("unknown", "unknown"), t("files", "check", "gdcc"), t("act", "act"), t("replica", "ok", "gdcc"), t("check", "check")]);
     expect(sorted.map((x) => x.name)).toEqual(["act", "files", "replica", "check", "unknown"]);
+  });
+});
+
+describe("dbReplicaTriage", () => {
+  it("is unknown without reports and when a pair is stale, never ok", () => {
+    expect(dbReplicaTriage([]).level).toBe("unknown");
+    expect(dbReplicaTriage([{ pair: "a", state: "healthy" }, { pair: "b", state: "stale" }]).level).toBe("unknown");
+  });
+  it("puts a broken pair first, then lag", () => {
+    expect(dbReplicaTriage([{ pair: "a", state: "lagging" }, { pair: "b", state: "broken" }])).toEqual({ level: "act", text: "replica หยุดทำงาน: b" });
+    expect(dbReplicaTriage([{ pair: "a", state: "lagging" }]).level).toBe("check");
+    expect(dbReplicaTriage([{ pair: "a", state: "healthy" }])).toEqual({ level: "ok", text: "ทำสำเนาปกติ 1 คู่" });
   });
 });

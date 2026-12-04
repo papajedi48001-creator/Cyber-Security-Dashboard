@@ -78,6 +78,7 @@ jobs:
       - run: python3 -m unittest discover -s infrastructure/gdcc-backup/tests -v
       - run: python3 -m unittest discover -s infrastructure/gdcc-replica/tests -v
       - run: python3 -m unittest discover -s infrastructure/gdcc-hosxp-files/tests -v
+      - run: python3 -m unittest discover -s infrastructure/replica-reporter/tests -v
 
   gdcc-replica-lab:
     name: GDCC replica rehearsal (MariaDB over SSH tunnel)

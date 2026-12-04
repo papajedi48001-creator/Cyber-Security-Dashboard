@@ -12,10 +12,12 @@ import { getServices } from "@/lib/server/context";
 import { requirePageSession } from "@/lib/server/session";
 import { getSourceOverview } from "@/lib/sources";
 import { replicaDetail, replicaView } from "@/lib/replica/status";
+import { evaluatePairs } from "@/lib/db-replica/report";
 import { readFilesStatus } from "@/lib/backup-files/exchange";
 import { evaluateFilesStatus } from "@/lib/backup-files/status";
 import {
   backupsTriage,
+  dbReplicaTriage,
   duoTriage,
   gdccFilesTriage,
   incidentsTriage,
@@ -66,7 +68,7 @@ export default async function OverviewPage() {
     "log-sources": sourcesTriage({ connectorFresh: sources.connector.status === "fresh", statuses: sources.sources.map((s) => s.status) }),
     // Tracked backup jobs only, and only when there are any: the GDCC files and replica have their own tiles.
     ...(backupStatus.length > 0 ? { "cloud-backup": backupsTriage({ healths: backupStatus.map((b) => b.health), unverified }) } : {}),
-    "db-replica": { level: "unknown", text: "ยังไม่มีรายงานจาก Replica Reporter" },
+    "db-replica": dbReplicaTriage(evaluatePairs(await getServices().replicaReports.all(), now)),
     "port-exposure": portsTriage({ scanStatus: portSnap.scan.status, openExposures: openExposures.length }),
     "cloud-waf": wafTriage({ status: wafSummary.status }),
     duo: duoTriage({ state: duoStatus.state as Parameters<typeof duoTriage>[0]["state"] }),

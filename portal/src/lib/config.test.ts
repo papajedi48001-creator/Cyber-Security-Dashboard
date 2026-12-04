@@ -178,4 +178,12 @@ describe("settings encryption key", () => {
     expect(loadConfig(VALID_ENV).settingsEncryptionKey).toBeNull();
     expect(loadConfig({ ...VALID_ENV, SETTINGS_ENCRYPTION_KEY: Buffer.alloc(32, 3).toString("base64") }).settingsEncryptionKey?.length).toBe(32);
   });
+
+  it("reads an optional Replica Reporter token and rejects a short one without echoing it", () => {
+    expect(loadConfig(VALID_ENV).replicaReportToken).toBeUndefined();
+    const token = "a".repeat(64);
+    expect(loadConfig({ ...VALID_ENV, REPLICA_REPORT_TOKEN: token }).replicaReportToken).toBe(token);
+    expect(() => loadConfig({ ...VALID_ENV, REPLICA_REPORT_TOKEN: "short-secret" })).toThrow(/REPLICA_REPORT_TOKEN/);
+    expect(() => loadConfig({ ...VALID_ENV, REPLICA_REPORT_TOKEN: "short-secret" })).not.toThrow(/short-secret/);
+  });
 });

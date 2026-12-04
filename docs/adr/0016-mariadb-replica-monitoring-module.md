@@ -58,3 +58,10 @@ The hospital approved the clickable prototype the same day.
 - Each database host gets a small reporter process, which is a production change needing approval. On the GDCC replica it already exists as the ADR 0010 check.
 - "Real time" means every 10 seconds for status and every 5 minutes for sizes. Polling `information_schema` for 6,000+ tables more often would load the production server.
 - Failing over to a replica remains a separate decision and runbook (ADR 0010).
+
+## Implementation notes (2026-12-04)
+
+- The Replica Reporter is `infrastructure/replica-reporter/replica-reporter.sh`, run every minute by a systemd timer. Status and sizes are sent together every minute rather than status every 10 seconds; the page treats a report older than 5 minutes as stale.
+- Reports are delivered by HTTP POST to `/api/replica-reports` with a bearer token (`REPLICA_REPORT_TOKEN`), not as files. The Docker test install has no shared directory the database hosts could write to. The endpoint is exempt from the session check but still behind the trusted-network gate, and `deploy/local` publishes it on its own port that serves no other path.
+- Sizes come from the data directory (`du`, `.frm` count), so they need `innodb_file_per_table`. Without it, the percentage is not meaningful.
+- The Portal keeps the latest report per pair and side (`DbReplicaReport`). Incidents and the lag sparkline are not built yet.

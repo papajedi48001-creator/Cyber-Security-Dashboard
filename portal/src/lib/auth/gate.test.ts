@@ -19,4 +19,10 @@ describe("gateRequest", () => {
     expect(gateRequest({ pathname: "/login", headers: trusted, hasSessionCookie: false }, NETWORKS)).toBe("allow");
     expect(gateRequest({ pathname: "/incidents", headers: trusted, hasSessionCookie: true }, NETWORKS)).toBe("allow");
   });
+
+  it("lets the Replica Reporter endpoint through without a session, but not from an untrusted network", () => {
+    expect(gateRequest({ pathname: "/api/replica-reports", headers: trusted, hasSessionCookie: false }, NETWORKS)).toBe("allow");
+    expect(gateRequest({ pathname: "/api/replica-reports", headers: untrusted, hasSessionCookie: false }, NETWORKS)).toBe("forbid");
+    expect(gateRequest({ pathname: "/api/replica-reports/x", headers: trusted, hasSessionCookie: false }, NETWORKS)).toBe("login");
+  });
 });
