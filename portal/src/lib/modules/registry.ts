@@ -85,7 +85,7 @@ export const MODULES: readonly ModuleDefinition[] = [
     href: "/replica",
     core: false,
     defaultEnabled: false,
-    connectors: ["db-replica-reporter"],
+    connectors: ["db-replica-reporter", "replica-monitor"],
     permissions: { SECURITY_ADMINISTRATOR: "manage", SECURITY_OPERATOR: "view", EXECUTIVE_VIEWER: "none" },
     routePermission: "evidence.read",
   },
@@ -187,6 +187,8 @@ const CYCLE_MODULES: Record<string, ModuleId> = {
   backup_files: "cloud-backup",
   // GDCC replica connection checks (ADR 0009, ADR 0010) are shown on the Backup page.
   replica: "cloud-backup",
+  // Replica servers added in System Settings (ADR 0018) are shown on the MariaDB Replica page.
+  replica_servers: "db-replica",
 };
 
 export function moduleForCycle(cycle: string): ModuleId | undefined {

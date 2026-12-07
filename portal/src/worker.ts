@@ -1,13 +1,14 @@
 // Portal background worker: run beside the web process (`npm run worker`).
 // Polls Wazuh, opens incidents, watches source health and port exposure, sends
 // notifications, and (when configured) imports GDCC backup evidence, checks
-// each connection of the GDCC database replica (Portal, HOSxP), and hands held
+// each connection of the GDCC database replica (Portal, HOSxP) and the replica
+// servers added in System Settings, and hands held
 // HOSxP backup file requests to GDCC.
 
 import { randomUUID } from "node:crypto";
 import { prisma } from "./lib/db/client";
 import { PrismaIntakeStore } from "./lib/db/intake-store";
-import { replicaStatusReader } from "./lib/db/replica-store";
+import { PrismaReplicaStore, readReplicaStatusOnce, replicaStatusReader } from "./lib/db/replica-store";
 import { processEvidenceInbox } from "./lib/backups/inbox";
 import { readFilesStatus, writeDestroyInstruction } from "./lib/backup-files/exchange";
 import { evaluateFilesStatus } from "./lib/backup-files/status";
@@ -30,7 +31,7 @@ const BACKUP_FILES_INTERVAL_MS = 5 * 60_000;
 const log = (event: string, detail: Record<string, unknown>) =>
   console.log(JSON.stringify({ at: new Date().toISOString(), event, ...detail }));
 
-const { config, audit, incidents, notifier, ports, waf, backups, backupFiles, replicas, modules, connectors } = getServices();
+const { config, audit, incidents, notifier, ports, waf, backups, backupFiles, replicas, modules, connectors, replicaServers } = getServices();
 const inbox = config.backupEvidenceInbox;
 const gdccFiles = config.gdccFiles;
 const readReplica = config.replicaMonitorUrl ? replicaStatusReader(config.replicaMonitorUrl) : null;
@@ -73,6 +74,16 @@ const cycles = createWorkerCycles({
       }
     : undefined,
   checkReplicas: replicaMonitors,
+  // Servers added in System Settings › เครื่อง replica (ADR 0018): read on every run, so no restart is needed.
+  checkReplicaServers: async () =>
+    (await replicaServers.enabledTargets()).map((server) => ({
+      source: server.source,
+      check: createReplicaMonitor({
+        target: { source: server.source, subject: server.subject, where: server.subject },
+        fetchStatus: () => readReplicaStatusOnce(server.url, server.connection),
+        store: new PrismaReplicaStore(prisma, server.source),
+      }).check,
+    })),
   log,
   newCorrelationId: randomUUID,
 });
@@ -101,6 +112,7 @@ every("cloudflare_waf", WAF_INTERVAL_MS, cycles.waf);
 every("notifications", NOTIFY_INTERVAL_MS, cycles.notifications);
 if (inbox) every("backup_inbox", BACKUP_INBOX_INTERVAL_MS, cycles.backupInbox);
 if (replicaMonitors.length) every("replica", REPLICA_INTERVAL_MS, cycles.replica);
+every("replica_servers", REPLICA_INTERVAL_MS, cycles.replicaServers);
 if (gdccFiles) every("backup_files", BACKUP_FILES_INTERVAL_MS, cycles.backupFiles);
 
 for (const signal of ["SIGINT", "SIGTERM"] as const) {

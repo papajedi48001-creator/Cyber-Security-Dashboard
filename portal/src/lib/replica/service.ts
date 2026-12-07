@@ -10,6 +10,8 @@ export const REPLICA_INCIDENT_AFTER_CHECKS = 2;
 export interface ReplicaTarget {
   source: string;
   subject: string;
+  /** How incident titles name it; defaults to "<subject> ที่ GDCC". Servers added in settings use their own name. */
+  where?: string;
 }
 
 export const PORTAL_REPLICA: ReplicaTarget = { source: "portal-db-replica", subject: "ฐานข้อมูล Portal" };
@@ -40,10 +42,10 @@ export interface ReplicaFinding {
   detectedAt: Date;
 }
 
-const TITLES: Record<Exclude<ReplicaObservation["state"], "healthy">, (subject: string) => string> = {
-  lagging: (subject) => `replica ${subject} ที่ GDCC ล่าช้า`,
-  broken: (subject) => `replica ${subject} ที่ GDCC หยุดทำงาน`,
-  unavailable: (subject) => `เชื่อมต่อ replica ${subject} ที่ GDCC ไม่ได้`,
+const TITLES: Record<Exclude<ReplicaObservation["state"], "healthy">, (where: string) => string> = {
+  lagging: (where) => `replica ${where} ล่าช้า`,
+  broken: (where) => `replica ${where} หยุดทำงาน`,
+  unavailable: (where) => `เชื่อมต่อ replica ${where} ไม่ได้`,
 };
 
 export function createReplicaMonitor({
@@ -75,7 +77,7 @@ export function createReplicaMonitor({
       await store.save(check);
       const finding =
         observation.state !== "healthy" && consecutiveFailures >= REPLICA_INCIDENT_AFTER_CHECKS
-          ? { category: "replica_health" as const, sourceName: target.source, severity: "P3" as const, title: TITLES[observation.state](target.subject), detectedAt: checkedAt }
+          ? { category: "replica_health" as const, sourceName: target.source, severity: "P3" as const, title: TITLES[observation.state](target.where ?? `${target.subject} ที่ GDCC`), detectedAt: checkedAt }
           : null;
       return { check, finding };
     },

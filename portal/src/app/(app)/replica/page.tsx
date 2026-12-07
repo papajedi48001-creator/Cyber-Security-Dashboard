@@ -1,9 +1,70 @@
+import Link from "next/link";
 import { ModuleHeader } from "@/components/ModuleHeader";
+import { can } from "@/lib/auth/authorize";
+import { loadServerStatuses, type ServerStatus } from "@/lib/replica/server-status";
+import { MAX_HEALTHY_LAG_SECONDS, type ReplicaViewState } from "@/lib/replica/status";
 import { evaluatePairs, type DatabaseState, type PairState, type PairView, type StoredReport } from "@/lib/db-replica/report";
 import { formatBangkok } from "@/lib/format";
 import { getModule } from "@/lib/modules/registry";
 import { getServices } from "@/lib/server/context";
 import { requireModulePage } from "@/lib/server/session";
+
+const SERVER: Record<ReplicaViewState, { text: string; className: string }> = {
+  healthy: { text: "ทำงานปกติ", className: "state-ok" },
+  lagging: { text: "ล่าช้า", className: "state-warn" },
+  broken: { text: "หยุดทำงาน", className: "state-bad" },
+  unavailable: { text: "Portal เชื่อมต่อไปตรวจไม่ได้", className: "state-bad" },
+  stale: { text: "ไม่ทราบสถานะ (ยังไม่มีผลตรวจล่าสุด)", className: "state-warn" },
+  not_configured: { text: "หยุดตรวจ", className: "" },
+};
+
+function ServerCard({ server }: { server: ServerStatus }) {
+  const { view } = server;
+  const state = SERVER[view.state];
+  const check = view.check;
+  const old = view.state === "stale" || view.state === "unavailable";
+  return (
+    <div className="card">
+      <h3>
+        {server.name} <span className={state.className}>{state.text}</span>
+      </h3>
+      <dl className="kv">
+        <dt>เครื่อง</dt>
+        <dd>
+          {server.host}:{server.port} · connection {server.connection || "(ค่าเริ่มต้น)"}
+        </dd>
+        <dt>ตรวจล่าสุด</dt>
+        <dd>{formatBangkok(check?.checkedAt ?? null)}</dd>
+        {check && !old && (
+          <>
+            <dt>IO / SQL thread</dt>
+            <dd>
+              {check.ioRunning ? "Yes" : "No"} / {check.sqlRunning ? "Yes" : "No"}
+            </dd>
+            <dt>ล่าช้า</dt>
+            <dd>{check.lagSeconds === null ? "ไม่ทราบ" : `${check.lagSeconds} วินาที (เกณฑ์ ${MAX_HEALTHY_LAG_SECONDS})`}</dd>
+          </>
+        )}
+        {check?.binlog && (
+          <>
+            <dt>{old ? "binlog ล่าสุดที่รู้" : "อ่าน / ทำตาม binlog ถึง"}</dt>
+            <dd>
+              {check.binlog.readFile} : {check.binlog.readPos.toLocaleString("en-US")} / {check.binlog.execFile} :{" "}
+              {check.binlog.execPos.toLocaleString("en-US")}
+              {old && check.binlogAt ? ` (${formatBangkok(check.binlogAt)})` : ""}
+            </dd>
+          </>
+        )}
+        {view.reason && (
+          <>
+            <dt>หมายเหตุ</dt>
+            <dd className={view.state === "healthy" ? undefined : "state-bad"}>{view.reason}</dd>
+          </>
+        )}
+      </dl>
+    </div>
+  );
+}
 
 export const dynamic = "force-dynamic";
 
@@ -163,12 +224,38 @@ function Pair({ view }: { view: PairView }) {
 }
 
 export default async function ReplicaPage() {
-  await requireModulePage("db-replica");
+  const session = await requireModulePage("db-replica");
   const { replicaReports, config } = getServices();
-  const pairs = evaluatePairs(await replicaReports.all(), new Date());
+  const now = new Date();
+  const pairs = evaluatePairs(await replicaReports.all(), now);
+  const servers = await loadServerStatuses(now);
+  const admin = can(session.user, "config.manage");
   return (
     <>
       <ModuleHeader name={getModule("db-replica").name} />
+      <section aria-labelledby="servers-heading">
+        <h2 id="servers-heading">เครื่อง replica ที่ Portal ตรวจเอง</h2>
+        {servers.length === 0 ? (
+          <div className="card">
+            <p className="muted">
+              ยังไม่ได้เพิ่มเครื่อง replica{" "}
+              {admin ? <Link href="/settings/replicas">เพิ่มได้ที่ ตั้งค่าระบบ › เครื่อง replica</Link> : "ให้ผู้ดูแลระบบเพิ่มที่ ตั้งค่าระบบ › เครื่อง replica"}
+            </p>
+          </div>
+        ) : (
+          <div className="pair-grid">
+            {servers.map((server) => (
+              <ServerCard key={server.id} server={server} />
+            ))}
+          </div>
+        )}
+        {admin && servers.length > 0 && (
+          <p className="muted small">
+            <Link href="/settings/replicas">จัดการเครื่อง replica</Link>
+          </p>
+        )}
+      </section>
+      <h2>รายงานจาก Replica Reporter</h2>
       {pairs.length === 0 ? (
         <div className="card">
           <p>
@@ -180,7 +267,10 @@ export default async function ReplicaPage() {
       ) : (
         pairs.map((view) => <Pair key={view.pair} view={view} />)
       )}
-      <p className="muted small">โมดูลนี้อ่านอย่างเดียว ไม่มีปุ่มเริ่ม หยุด หรือสลับ replica รายงานส่งเข้ามาทุกนาที และถือว่าเก่าเมื่อเกิน 5 นาที</p>
+      <p className="muted small">
+        โมดูลนี้อ่านอย่างเดียว ไม่มีปุ่มเริ่ม หยุด หรือสลับ replica เครื่องที่ Portal ตรวจเองตรวจทุก 5 นาที และถือว่าไม่ทราบสถานะเมื่อไม่มีผลตรวจเกิน 15 นาที
+        รายงานจาก Replica Reporter ส่งเข้ามาทุกนาที และถือว่าเก่าเมื่อเกิน 5 นาที
+      </p>
     </>
   );
 }

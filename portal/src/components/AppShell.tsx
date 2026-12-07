@@ -11,6 +11,7 @@ const SETTINGS_NAV = [
   { href: "/settings/users", label: "ผู้ใช้และสิทธิ์" },
   { href: "/settings/notifications", label: "การแจ้งเตือน" },
   { href: "/settings/connectors", label: "การเชื่อมต่อ" },
+  { href: "/settings/replicas", label: "เครื่อง replica" },
   { href: "/settings/audit", label: "บันทึกการใช้งาน" },
 ];
 

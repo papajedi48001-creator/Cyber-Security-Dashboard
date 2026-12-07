@@ -50,3 +50,20 @@ export function replicaStatusReader(url: string) {
     }
   };
 }
+
+/**
+ * One read of SHOW ALL REPLICAS STATUS for a replica server added in settings (ADR 0018): connects,
+ * reads, and always disconnects, so a removed or changed server leaves no open connection.
+ */
+export async function readReplicaStatusOnce(url: string, connection: string): Promise<Record<string, unknown> | null> {
+  const withTimeout = new URL(url);
+  withTimeout.searchParams.set("connect_timeout", "5");
+  withTimeout.searchParams.set("connection_limit", "1");
+  const client = new PrismaClient({ datasourceUrl: withTimeout.toString() });
+  try {
+    const rows = await client.$queryRaw<Record<string, unknown>[]>`SHOW ALL REPLICAS STATUS`;
+    return selectReplicaRow(rows, connection);
+  } finally {
+    await client.$disconnect().catch(() => undefined);
+  }
+}

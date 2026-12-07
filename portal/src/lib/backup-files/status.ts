@@ -192,7 +192,7 @@ const BACKUP_FILE = /^MySQL_backup_[A-Za-z0-9._-]+\.zip$/i;
 const RESTORE_DESTINATION = /^[a-z_][a-z0-9_-]*@[A-Za-z0-9][A-Za-z0-9.-]*$/;
 
 /**
- * PowerShell lines an operator runs on the machine that should hold a copy (ADR 0017, A): sftp with
+ * PowerShell lines an operator runs on the machine that should hold a copy (ADR 0018, A): sftp with
  * their own read-only hosxp-restore key, straight from GDCC, resumable, then a SHA-256 check. The
  * Portal only shows them; it never handles the file. null without a destination or for a bad name.
  */

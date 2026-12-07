@@ -397,6 +397,21 @@ model DbReplicaReport {
   @@id([pair, side])
 }
 
+/// MariaDB replica servers the Portal checks itself (ADR 0017). The password is encrypted with SETTINGS_ENCRYPTION_KEY.
+model ReplicaServer {
+  id         String   @id @db.VarChar(32)
+  name       String   @unique @db.VarChar(64)
+  host       String   @db.VarChar(255)
+  port       Int
+  username   String   @db.VarChar(128)
+  secretEnc  String   @db.Text
+  connection String   @db.VarChar(64)
+  enabled    Boolean
+  createdAt  DateTime
+  updatedAt  DateTime
+  updatedBy  String   @db.VarChar(64)
+}
+
 model ReplicaCheck {
   name                String   @id @db.VarChar(64)
   state               String   @db.VarChar(16)

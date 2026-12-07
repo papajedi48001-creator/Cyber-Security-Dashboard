@@ -30,6 +30,8 @@ import { createSecretBox } from "../settings/secrets";
 import { createModuleSettingsService, type ModuleSettingsService } from "../modules/settings";
 import { PrismaReplicaStore } from "../db/replica-store";
 import { PrismaDbReplicaReportStore } from "../db/db-replica-report-store";
+import { PrismaReplicaServerStore } from "../db/replica-server-store";
+import { createReplicaServerSettings, type ReplicaServerSettings } from "../replica/servers";
 import { replicaTargets, type ReplicaStore, type ReplicaTarget } from "../replica/service";
 
 export interface Services {
@@ -52,6 +54,8 @@ export interface Services {
   replicas: (ReplicaTarget & { connection: string; configured: boolean; store: ReplicaStore })[];
   /** MariaDB Replica module (ADR 0016): latest report per pair and side, written by the report endpoint. */
   replicaReports: PrismaDbReplicaReportStore;
+  /** Replica servers the Portal checks itself, added in System Settings (ADR 0018). */
+  replicaServers: ReplicaServerSettings;
 }
 
 let services: Services | undefined;
@@ -84,6 +88,7 @@ export function getServices(): Services {
       return { lastSuccessAt: row?.lastSuccessAt ?? null, lastError: row?.lastError ?? null };
     },
   });
+  const box = config.settingsEncryptionKey ? createSecretBox(config.settingsEncryptionKey) : null;
   const ports = createPortMonitorService({ store: new PrismaPortStore(prisma), audit });
   services = {
     config,
@@ -127,6 +132,7 @@ export function getServices(): Services {
       store: new PrismaReplicaStore(prisma, target.source),
     })),
     replicaReports: new PrismaDbReplicaReportStore(prisma),
+    replicaServers: createReplicaServerSettings({ store: new PrismaReplicaServerStore(prisma), audit, box }),
   };
   return services;
 }

@@ -79,3 +79,14 @@ describe("replicaTargets", () => {
     expect(replicaTargets({ portalConnection: null })).toEqual([]);
   });
 });
+
+describe("replica titles", () => {
+  it("names a server added in settings by its own name, without GDCC", async () => {
+    const broken = { Slave_IO_Running: "No", Slave_SQL_Running: "Yes", Seconds_Behind_Master: null };
+    const store = new InMemoryReplicaStore();
+    const m = createReplicaMonitor({ target: { source: "replica-server:abc", subject: "replica .252", where: "replica .252" }, fetchStatus: async () => broken, store });
+    await m.check();
+    const { finding } = await m.check();
+    expect(finding).toMatchObject({ sourceName: "replica-server:abc", title: "replica replica .252 หยุดทำงาน" });
+  });
+});
