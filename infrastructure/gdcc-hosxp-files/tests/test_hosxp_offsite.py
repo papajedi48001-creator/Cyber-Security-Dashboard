@@ -5,6 +5,7 @@ A fake `sftp` on PATH plays the GDCC side: it applies put and rename to a local
 directory that stands for the chroot.
 """
 import datetime as dt
+import grp
 import hashlib
 import json
 import os
@@ -99,6 +100,35 @@ class UploadTestCase(unittest.TestCase):
                        min_bytes=1000, min_ratio=0.5, env=self.env)
         options.update(overrides)
         return ho.upload(ho.UploadOptions(**options))
+
+    def write_nas_status(self, text='{"schema": 1, "complete_sets": 15}'):
+        path = self.source / "hosxp-nas-status.json"
+        path.write_text(text)
+        return path
+
+    def test_sends_the_nas_status_file_even_when_no_zip_is_due(self):
+        status = self.write_nas_status()
+        self.assertEqual(self.run_upload(nas_status=status), 0)
+        sent = self.remote / "inbox" / "hosxp-nas-status.json"
+        self.assertEqual(sent.read_text(), status.read_text())
+        self.assertEqual(list((self.remote / "inbox").glob(".*")), [])
+
+    def test_replaces_the_nas_status_file_sent_earlier(self):
+        self.write_nas_status('{"schema": 1, "complete_sets": 14}')
+        self.run_upload(nas_status=self.source / "hosxp-nas-status.json")
+        self.write_nas_status('{"schema": 1, "complete_sets": 15}')
+        self.run_upload(nas_status=self.source / "hosxp-nas-status.json")
+        self.assertIn('"complete_sets": 15', (self.remote / "inbox" / "hosxp-nas-status.json").read_text())
+
+    def test_does_not_send_a_nas_status_file_that_is_not_a_json_object(self):
+        status = self.write_nas_status("not json")
+        self.assertEqual(self.run_upload(nas_status=status), 1)
+        self.assertFalse((self.remote / "inbox" / "hosxp-nas-status.json").exists())
+
+    def test_a_missing_nas_status_file_is_reported_but_zip_upload_still_runs(self):
+        path = make_zip(self.source, "MySQL_backup_a_20261126000103.ZIP", 2048, 90)
+        self.assertEqual(self.run_upload(nas_status=self.source / "absent.json"), 1)
+        self.assertTrue((self.remote / "inbox" / path.name).exists())
 
     def evidence(self):
         files = sorted(self.outbox.glob("*.csv"))
@@ -292,6 +322,20 @@ class StoreTestCase(StoreFixture, unittest.TestCase):
         self.assertEqual((self.store / "MySQL_backup_a_20261126000103.ZIP").read_bytes(), b"backup-bytes")
         self.assertEqual(list(self.inbox.iterdir()), [])
         self.assertEqual(stat.S_IMODE((self.store / "MySQL_backup_a_20261126000103.ZIP").stat().st_mode), 0o600)
+
+    def test_lets_the_restore_group_read_stored_files_when_named(self):
+        group = grp.getgrgid(os.getegid()).gr_name
+        self.deliver("MySQL_backup_a_20261126000103.ZIP", b"backup-bytes")
+        ho.store(ho.StoreOptions(inbox=self.inbox, store=self.store, keep_min=1, reader_group=group),
+                 disk_used_percent=lambda _path: 50.0)
+        for name in ("MySQL_backup_a_20261126000103.ZIP", "MySQL_backup_a_20261126000103.ZIP.sha256"):
+            info = (self.store / name).stat()
+            self.assertEqual(stat.S_IMODE(info.st_mode), 0o640)
+            self.assertEqual(info.st_gid, os.getegid())
+
+    def test_refuses_an_unknown_restore_group(self):
+        with self.assertRaises(KeyError):
+            ho.StoreOptions(inbox=self.inbox, store=self.store, reader_group="no-such-group-xyz")
 
     def test_deletes_a_file_whose_checksum_does_not_match(self):
         self.deliver("MySQL_backup_a_20261126000103.ZIP", b"corrupt", checksum="0" * 64)

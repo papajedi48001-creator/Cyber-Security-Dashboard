@@ -1,0 +1,186 @@
+import { ModuleHeader } from "@/components/ModuleHeader";
+import { evaluatePairs, type DatabaseState, type PairState, type PairView, type StoredReport } from "@/lib/db-replica/report";
+import { formatBangkok } from "@/lib/format";
+import { getModule } from "@/lib/modules/registry";
+import { getServices } from "@/lib/server/context";
+import { requireModulePage } from "@/lib/server/session";
+
+export const dynamic = "force-dynamic";
+
+const PAIR: Record<PairState, { text: string; className: string }> = {
+  healthy: { text: "ทำงานปกติ", className: "state-ok" },
+  lagging: { text: "ล่าช้า", className: "state-warn" },
+  broken: { text: "หยุดทำงาน", className: "state-bad" },
+  stale: { text: "ไม่ทราบสถานะ (รายงานเก่า)", className: "state-warn" },
+  waiting: { text: "รอรายงานฝั่ง replica", className: "state-warn" },
+};
+
+const DB: Record<DatabaseState, { text: string; className: string }> = {
+  matching: { text: "ตรงกัน", className: "state-ok" },
+  missing_on_replica: { text: "ไม่มีบน replica", className: "state-bad" },
+  tables_missing: { text: "จำนวนตารางไม่ครบ", className: "state-bad" },
+  size_differs: { text: "ขนาดต่างเกิน 2%", className: "state-warn" },
+  not_replicated: { text: "ไม่ได้ทำสำเนา (ตามตัวกรอง)", className: "" },
+  master_unknown: { text: "ไม่มีรายงานล่าสุดจาก master", className: "state-warn" },
+};
+
+const gb = (bytes: number | null | undefined) => (bytes === null || bytes === undefined ? "-" : `${(bytes / 1024 ** 3).toFixed(2)} GB`);
+
+function SideCard({ title, side, empty }: { title: string; side: (StoredReport & { stale: boolean }) | null; empty: string }) {
+  if (!side)
+    return (
+      <div className="card">
+        <h3>{title}</h3>
+        <p className="muted">{empty}</p>
+      </div>
+    );
+  const { report } = side;
+  const total = report.databases.reduce((s, d) => s + d.bytes, 0);
+  return (
+    <div className="card">
+      <h3>
+        {title} {side.stale && <span className="pill waiting">ข้อมูลเก่า</span>}
+      </h3>
+      <dl className="kv">
+        <dt>เครื่อง</dt>
+        <dd>{report.host}</dd>
+        <dt>รายงานล่าสุด</dt>
+        <dd>{formatBangkok(side.receivedAt)}</dd>
+        <dt>ขนาดฐานข้อมูลรวม</dt>
+        <dd>{gb(total)}</dd>
+        {report.binlog && (
+          <>
+            <dt>binlog ปัจจุบัน</dt>
+            <dd>
+              {report.binlog.file} : {report.binlog.position.toLocaleString("en-US")}
+            </dd>
+            <dt>binlog ที่เก็บไว้</dt>
+            <dd>
+              {report.binlog.files} ไฟล์ ({gb(report.binlog.total_bytes)})
+            </dd>
+          </>
+        )}
+        {report.replication && (
+          <>
+            <dt>connection</dt>
+            <dd>{report.replication.connection || "(ค่าเริ่มต้น)"}</dd>
+            <dt>IO / SQL thread</dt>
+            <dd>
+              {report.replication.io_running ? "Yes" : "No"} / {report.replication.sql_running ? "Yes" : "No"}
+            </dd>
+            <dt>ล่าช้า</dt>
+            <dd>{report.replication.seconds_behind_master === null ? "ไม่ทราบ" : `${report.replication.seconds_behind_master} วินาที`}</dd>
+            <dt>อ่าน binlog ถึง</dt>
+            <dd>
+              {report.replication.master_log_file ?? "-"} : {report.replication.read_master_log_pos?.toLocaleString("en-US") ?? "-"}
+            </dd>
+            <dt>ทำตามถึง</dt>
+            <dd>
+              {report.replication.relay_master_log_file ?? "-"} : {report.replication.exec_master_log_pos?.toLocaleString("en-US") ?? "-"}
+            </dd>
+            {report.replication.last_errno > 0 && (
+              <>
+                <dt>error ล่าสุด</dt>
+                <dd className="state-bad">
+                  {report.replication.last_errno} {report.replication.last_error}
+                </dd>
+              </>
+            )}
+          </>
+        )}
+        {report.disk && (
+          <>
+            <dt>พื้นที่ดิสก์</dt>
+            <dd>
+              ใช้ {gb(report.disk.used_bytes)} จาก {gb(report.disk.total_bytes)} (
+              {Math.round((report.disk.used_bytes / report.disk.total_bytes) * 100)}%)
+            </dd>
+          </>
+        )}
+      </dl>
+    </div>
+  );
+}
+
+function Pair({ view }: { view: PairView }) {
+  const state = PAIR[view.state];
+  return (
+    <section aria-labelledby={`pair-${view.pair}`}>
+      <h2 id={`pair-${view.pair}`}>
+        คู่ {view.pair} <span className={state.className}>{state.text}</span>
+      </h2>
+      <p className="muted">{view.reason}</p>
+      <div className="pair-grid">
+        <SideCard title="Master" side={view.master} empty="ยังไม่มีรายงานจาก master (ติดตั้ง Replica Reporter ฝั่ง master เพื่อเทียบขนาดข้อมูล)" />
+        <div className="card">
+          <h3>ข้อมูล replica เทียบ master</h3>
+          {view.volumePercent === null ? (
+            <p className="big-num muted">ไม่ทราบ</p>
+          ) : (
+            <>
+              <p className="big-num">{view.volumePercent}%</p>
+              <div className="meter" role="img" aria-label={`replica มีข้อมูล ${view.volumePercent}% ของ master`}>
+                <div className="meter-fill" style={{ width: `${Math.min(view.volumePercent, 100)}%` }} />
+              </div>
+            </>
+          )}
+          <p className="muted small">ค่าประมาณจากขนาดไฟล์ของฐานข้อมูลที่ทำสำเนา ไฟล์สองฝั่งอาจต่างกันเล็กน้อยตามการจัดเก็บ ให้ดูคู่กับความล่าช้าและจำนวนตาราง</p>
+        </div>
+        <SideCard title="Replica" side={view.replica} empty="ยังไม่มีรายงานจาก replica" />
+      </div>
+      <div className="card">
+        <h3>เปรียบเทียบฐานข้อมูล</h3>
+        <div className="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>ฐานข้อมูล</th>
+                <th>Master</th>
+                <th>Replica</th>
+                <th>ตาราง (master / replica)</th>
+                <th>สถานะ</th>
+              </tr>
+            </thead>
+            <tbody>
+              {view.databases.map((d) => (
+                <tr key={d.name}>
+                  <td>{d.name}</td>
+                  <td>{gb(d.masterBytes)}</td>
+                  <td>{gb(d.replicaBytes)}</td>
+                  <td>
+                    {d.masterTables ?? "-"} / {d.replicaTables ?? "-"}
+                  </td>
+                  <td className={DB[d.state].className}>{DB[d.state].text}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+        {view.hiddenSystemDatabases > 0 && <p className="muted small">ซ่อนฐานข้อมูลระบบ {view.hiddenSystemDatabases} รายการ</p>}
+      </div>
+    </section>
+  );
+}
+
+export default async function ReplicaPage() {
+  await requireModulePage("db-replica");
+  const { replicaReports, config } = getServices();
+  const pairs = evaluatePairs(await replicaReports.all(), new Date());
+  return (
+    <>
+      <ModuleHeader name={getModule("db-replica").name} />
+      {pairs.length === 0 ? (
+        <div className="card">
+          <p>
+            <span className="pill off">รอข้อมูล</span>
+          </p>
+          <p>ยังไม่มีคู่ master/replica ที่ส่งรายงานเข้ามา หน้านี้จะแสดงเปอร์เซ็นต์ข้อมูล replica เทียบ master สถานะการทำสำเนา และตารางเปรียบเทียบฐานข้อมูล เมื่อติดตั้ง Replica Reporter แล้ว</p>
+          {!config.replicaReportToken && <p className="state-warn">ยังไม่ได้ตั้งค่า REPLICA_REPORT_TOKEN ใน Portal จึงยังรับรายงานไม่ได้</p>}
+        </div>
+      ) : (
+        pairs.map((view) => <Pair key={view.pair} view={view} />)
+      )}
+      <p className="muted small">โมดูลนี้อ่านอย่างเดียว ไม่มีปุ่มเริ่ม หยุด หรือสลับ replica รายงานส่งเข้ามาทุกนาที และถือว่าเก่าเมื่อเกิน 5 นาที</p>
+    </>
+  );
+}

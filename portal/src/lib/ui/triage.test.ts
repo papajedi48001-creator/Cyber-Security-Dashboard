@@ -1,11 +1,15 @@
 import { describe, expect, it } from "vitest";
 import {
+  backupModuleTriage,
   backupsTriage,
+  dbReplicaTriage,
   duoTriage,
+  gdccFilesTriage,
   incidentsTriage,
   notificationsTriage,
-  portsTriage,
   replicasTriage,
+  sortBoard,
+  portsTriage,
   sourcesTriage,
   wafTriage,
 } from "./triage";
@@ -64,6 +68,34 @@ describe("backupsTriage", () => {
   });
 });
 
+describe("backupModuleTriage", () => {
+  const ok = { level: "ok" as const, text: "ปกติ" };
+  const unknown = { level: "unknown" as const, text: "ไม่มีข้อมูล" };
+  const noJobs = backupsTriage({ healths: [], unverified: 0 });
+
+  it("ignores the job list when no jobs are tracked and other backup data is known", () => {
+    const t = backupModuleTriage({ jobsTracked: 0, jobs: noJobs, parts: [{ name: "ไฟล์ HOSxP", triage: ok }, { name: "Replica", triage: ok }] });
+    expect(t.level).toBe("ok");
+    expect(t.text).toContain("ไฟล์ HOSxP");
+  });
+  it("takes the worst part and names it", () => {
+    const act = { level: "act" as const, text: "replica หยุดทำงาน" };
+    const t = backupModuleTriage({ jobsTracked: 0, jobs: noJobs, parts: [{ name: "ไฟล์ HOSxP", triage: ok }, { name: "Replica", triage: act }] });
+    expect(t).toEqual({ level: "act", text: "Replica: replica หยุดทำงาน" });
+  });
+  it("counts tracked jobs like any other part", () => {
+    const jobs = backupsTriage({ healths: ["failing"], unverified: 0 });
+    expect(backupModuleTriage({ jobsTracked: 1, jobs, parts: [{ name: "ไฟล์ HOSxP", triage: ok }] }).level).toBe("act");
+  });
+  it("stays unknown, never calm, when nothing reports", () => {
+    expect(backupModuleTriage({ jobsTracked: 0, jobs: noJobs, parts: [{ name: "ไฟล์ HOSxP", triage: unknown }] }).level).toBe("unknown");
+    expect(backupModuleTriage({ jobsTracked: 0, jobs: noJobs, parts: [] }).level).toBe("unknown");
+  });
+  it("is unknown when one part is unknown and the rest are calm", () => {
+    expect(backupModuleTriage({ jobsTracked: 0, jobs: noJobs, parts: [{ name: "ไฟล์ HOSxP", triage: ok }, { name: "Replica", triage: unknown }] }).level).toBe("unknown");
+  });
+});
+
 describe("portsTriage", () => {
   it("asks for action on an unapproved exposure even if the scan is old", () => {
     expect(portsTriage({ scanStatus: "stale", openExposures: 1 }).level).toBe("act");
@@ -105,19 +137,111 @@ describe("notificationsTriage", () => {
 });
 
 describe("replicasTriage", () => {
-  it("asks for action when a replica is broken or unreachable", () => {
-    for (const bad of ["broken", "unavailable"] as const)
-      expect(replicasTriage({ states: ["healthy", bad] }).level).toBe("act");
+  const hosxp = "ฐานข้อมูล HOSxP";
+  it("is unknown when no replica is monitored", () => {
+    expect(replicasTriage([]).level).toBe("unknown");
   });
-  it("asks for a check when a replica lags", () => {
-    expect(replicasTriage({ states: ["healthy", "lagging"] }).level).toBe("check");
+  it("asks for action when a replica is broken or unreachable, naming it", () => {
+    const t = replicasTriage([{ subject: hosxp, state: "broken" }]);
+    expect(t.level).toBe("act");
+    expect(t.text).toContain("HOSxP");
+    expect(replicasTriage([{ subject: hosxp, state: "unavailable" }]).level).toBe("act");
   });
-  it("is unknown when a check is stale or a replica is not configured", () => {
-    expect(replicasTriage({ states: ["healthy", "stale"] }).level).toBe("unknown");
-    expect(replicasTriage({ states: ["not_configured"] }).level).toBe("unknown");
-    expect(replicasTriage({ states: [] }).level).toBe("unknown");
+  it("tells a stopped replica apart from one the Portal cannot reach", () => {
+    expect(replicasTriage([{ subject: hosxp, state: "broken" }]).text).toBe("replication หยุดทำงาน: ฐานข้อมูล HOSxP");
+    const unreachable = replicasTriage([{ subject: hosxp, state: "unavailable" }]);
+    expect(unreachable.level).toBe("act");
+    expect(unreachable.text).toBe("Portal เชื่อมต่อไปตรวจไม่ได้ (ตรวจ tunnel และ VM GDCC): ฐานข้อมูล HOSxP");
   });
-  it("is calm only when every replica is healthy", () => {
-    expect(replicasTriage({ states: ["healthy", "healthy"] })).toEqual({ level: "ok", text: "ทำงานปกติครบ 2 ชุด" });
+  it("shows the binlog line of a single replica in place of its name", () => {
+    expect(replicasTriage([{ subject: hosxp, state: "healthy", detail: "binlog 1254 / 1254 · ล่าช้า 0 วินาที" }]).text).toBe(
+      "binlog 1254 / 1254 · ล่าช้า 0 วินาที",
+    );
+    expect(replicasTriage([{ subject: hosxp, state: "lagging", detail: "binlog 1252 / 1254 · ล่าช้า 14 นาที" }]).text).toBe(
+      "replica ล่าช้าเกินเกณฑ์: binlog 1252 / 1254 · ล่าช้า 14 นาที",
+    );
+    expect(replicasTriage([{ subject: hosxp, state: "broken", detail: "binlog 1250 / 1254 · Duplicate entry" }]).text).toBe(
+      "replication หยุดที่ binlog 1250 / 1254 · Duplicate entry",
+    );
+    const unknown = replicasTriage([{ subject: hosxp, state: "stale", detail: "ล่าสุดที่รู้ binlog 1254 / 1254 (10:55)" }]);
+    expect(unknown).toEqual({ level: "unknown", text: "ไม่มีผลตรวจล่าสุด: ล่าสุดที่รู้ binlog 1254 / 1254 (10:55)" });
+  });
+  it("names each replica beside its binlog line when there are several", () => {
+    const t = replicasTriage([
+      { subject: hosxp, state: "healthy", detail: "binlog 1254 / 1254 · ล่าช้า 0 วินาที" },
+      { subject: "ฐานข้อมูล Portal", state: "healthy", detail: "binlog 7 / 7 · ล่าช้า 0 วินาที" },
+    ]);
+    expect(t.text).toBe("ทำงานปกติ: ฐานข้อมูล HOSxP binlog 1254 / 1254 · ล่าช้า 0 วินาที, ฐานข้อมูล Portal binlog 7 / 7 · ล่าช้า 0 วินาที");
+  });
+  it("asks for a check when a replica is lagging", () => {
+    expect(replicasTriage([{ subject: hosxp, state: "lagging" }]).level).toBe("check");
+  });
+  it("never shows stale or unconfigured checks as healthy", () => {
+    expect(replicasTriage([{ subject: hosxp, state: "stale" }]).level).toBe("unknown");
+    expect(replicasTriage([{ subject: hosxp, state: "not_configured" }]).level).toBe("unknown");
+    expect(replicasTriage([{ subject: hosxp, state: "healthy" }, { subject: "ฐานข้อมูล Portal", state: "stale" }]).level).toBe("unknown");
+  });
+  it("is ok only when every monitored replica is healthy", () => {
+    const t = replicasTriage([{ subject: hosxp, state: "healthy" }]);
+    expect(t.level).toBe("ok");
+    expect(t.text).toContain("HOSxP");
+  });
+});
+
+describe("gdccFilesTriage", () => {
+  const file = (backupDate: string, checksum: "verified" | "missing" = "verified") => ({ backupDate, checksum, small: false });
+  const fresh = {
+    configured: true,
+    state: "fresh" as const,
+    files: [file("2026-11-27"), file("2026-11-26")],
+    days: [
+      { date: "2026-11-27", state: "present" as const },
+      { date: "2026-11-26", state: "present" as const },
+    ],
+    volume: { usedPercent: 42.5, level: "ok" as const },
+  };
+  it("is unknown when the GDCC status is not set up, missing or old", () => {
+    expect(gdccFilesTriage({ ...fresh, configured: false }).level).toBe("unknown");
+    expect(gdccFilesTriage({ ...fresh, state: "unavailable", files: [], days: [], volume: null }).level).toBe("unknown");
+    const stale = gdccFilesTriage({ ...fresh, state: "stale" });
+    expect(stale.level).toBe("unknown");
+    expect(stale.text).toContain("30 นาที");
+  });
+  it("asks for action when there is no file or a past day is missing", () => {
+    expect(gdccFilesTriage({ ...fresh, files: [], days: [] }).level).toBe("act");
+    const missing = gdccFilesTriage({ ...fresh, days: [...fresh.days, { date: "2026-11-25", state: "missing" }] });
+    expect(missing.level).toBe("act");
+    expect(missing.text).toContain("2026-11-25");
+  });
+  it("asks for a check when the latest checksum is missing, a file is small or the disk is filling", () => {
+    expect(gdccFilesTriage({ ...fresh, files: [file("2026-11-27", "missing"), file("2026-11-26")] }).level).toBe("check");
+    expect(gdccFilesTriage({ ...fresh, files: [{ ...file("2026-11-27"), small: true }] }).level).toBe("check");
+    expect(gdccFilesTriage({ ...fresh, volume: { usedPercent: 80, level: "expand" } }).level).toBe("check");
+  });
+  it("is ok with today's file still pending, naming the latest date and disk use", () => {
+    const t = gdccFilesTriage({ ...fresh, days: [{ date: "2026-11-28", state: "pending" }, ...fresh.days] });
+    expect(t.level).toBe("ok");
+    expect(t.text).toContain("2026-11-27");
+    expect(t.text).toContain("42.5%");
+  });
+});
+
+describe("sortBoard", () => {
+  const t = (name: string, level: "act" | "check" | "unknown" | "ok", group?: string) => ({ name, triage: { level, text: "" }, group });
+  it("puts the worst first and keeps a group's tiles side by side at its worst level", () => {
+    const sorted = sortBoard([t("unknown", "unknown"), t("files", "check", "gdcc"), t("act", "act"), t("replica", "ok", "gdcc"), t("check", "check")]);
+    expect(sorted.map((x) => x.name)).toEqual(["act", "files", "replica", "check", "unknown"]);
+  });
+});
+
+describe("dbReplicaTriage", () => {
+  it("is unknown without reports and when a pair is stale, never ok", () => {
+    expect(dbReplicaTriage([]).level).toBe("unknown");
+    expect(dbReplicaTriage([{ pair: "a", state: "healthy" }, { pair: "b", state: "stale" }]).level).toBe("unknown");
+  });
+  it("puts a broken pair first, then lag", () => {
+    expect(dbReplicaTriage([{ pair: "a", state: "lagging" }, { pair: "b", state: "broken" }])).toEqual({ level: "act", text: "replica หยุดทำงาน: b" });
+    expect(dbReplicaTriage([{ pair: "a", state: "lagging" }]).level).toBe("check");
+    expect(dbReplicaTriage([{ pair: "a", state: "healthy" }])).toEqual({ level: "ok", text: "ทำสำเนาปกติ 1 คู่" });
   });
 });

@@ -1,7 +1,9 @@
+import { ModuleHeader } from "@/components/ModuleHeader";
+import { getModule } from "@/lib/modules/registry";
 import { can } from "@/lib/auth/authorize";
 import { formatBangkok } from "@/lib/format";
 import { getServices } from "@/lib/server/context";
-import { requirePageSession } from "@/lib/server/session";
+import { requireModulePage } from "@/lib/server/session";
 import { recordDuoCheckAction } from "./actions";
 
 const STATE = {
@@ -11,14 +13,14 @@ const STATE = {
 } as const;
 
 export default async function DuoPage({ searchParams }: { searchParams: Promise<{ error?: string; notice?: string }> }) {
-  const session = await requirePageSession("evidence.read");
+  const session = await requireModulePage("duo");
   const { error, notice } = await searchParams;
   const status = await getServices().duo.getStatus(session.user);
   const state = STATE[status.state as keyof typeof STATE];
 
   return (
     <>
-      <h1>Duo (ตรวจด้วยมือ)</h1>
+      <ModuleHeader name={getModule("duo").name} />
       <p className="card state-warn" role="note">
         Portal ยังไม่เชื่อมต่อ Duo Admin API ข้อมูลในหน้านี้มาจากการที่เจ้าหน้าที่เข้าไปตรวจใน Duo Admin Panel เอง ไม่ใช่การเฝ้าระวังแบบ real-time
       </p>

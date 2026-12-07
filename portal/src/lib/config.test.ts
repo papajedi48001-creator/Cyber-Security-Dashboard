@@ -70,6 +70,7 @@ describe("loadConfig", () => {
 
   it("requires a 32-byte TOTP encryption key", () => {
     expectConfigError({ ...VALID_ENV, TOTP_ENCRYPTION_KEY: Buffer.alloc(16).toString("base64") }, "TOTP_ENCRYPTION_KEY");
+    expectConfigError({ ...VALID_ENV, SETTINGS_ENCRYPTION_KEY: Buffer.alloc(16).toString("base64") }, "SETTINGS_ENCRYPTION_KEY");
   });
 
   it("requires HTTPS for the Wazuh Indexer and the Portal", () => {
@@ -125,6 +126,16 @@ describe("loadConfig", () => {
     expectConfigError({ ...VALID_ENV, GDCC_FILES_REQUESTS_OUTBOX: "/var/spool/portal/gdcc-requests" }, "GDCC_FILES_STATUS_PATH");
   });
 
+  it("shows sftp download commands only with a user@host restore destination", () => {
+    const base = { ...VALID_ENV, GDCC_FILES_STATUS_PATH: "/var/lib/portal/gdcc-files/status.json" };
+    expect(loadConfig(base).gdccFiles?.restoreDestination).toBeUndefined();
+    expect(loadConfig({ ...base, GDCC_RESTORE_DESTINATION: "hosxp-restore@gdcc.example" }).gdccFiles?.restoreDestination).toBe(
+      "hosxp-restore@gdcc.example",
+    );
+    expectConfigError({ ...base, GDCC_RESTORE_DESTINATION: "gdcc.example; rm" }, "GDCC_RESTORE_DESTINATION");
+    expectConfigError({ ...VALID_ENV, GDCC_RESTORE_DESTINATION: "hosxp-restore@gdcc.example" }, "GDCC_FILES_STATUS_PATH");
+  });
+
   it("enables replica monitoring only with a mysql URL and never echoes it", () => {
     expect(loadConfig(VALID_ENV).replicaMonitorUrl).toBeUndefined();
     const url = "mysql://portal-monitor:secret-monitor-password@198.51.100.40:3306/";
@@ -144,18 +155,13 @@ describe("loadConfig", () => {
     expectConfigError({ ...VALID_ENV, HOSXP_REPLICA_CONNECTION: "hosxp" }, "PORTAL_REPLICA_MONITOR_URL");
   });
 
-  it("monitors the in-hospital HOSxP replica only with its own mysql URL", () => {
-    expect(loadConfig(VALID_ENV).localReplica).toBeUndefined();
-    const url = "mysql://portal-monitor:secret-local-password@198.51.100.52:3306/";
-    expect(loadConfig({ ...VALID_ENV, HOSXP_LOCAL_REPLICA_MONITOR_URL: url }).localReplica).toEqual({ monitorUrl: url, connection: "hosxp" });
-    expect(
-      loadConfig({ ...VALID_ENV, HOSXP_LOCAL_REPLICA_MONITOR_URL: url, HOSXP_LOCAL_REPLICA_CONNECTION: "hos_local" }).localReplica,
-    ).toEqual({ monitorUrl: url, connection: "hos_local" });
-    expect(loadConfig({ ...VALID_ENV, HOSXP_LOCAL_REPLICA_MONITOR_URL: "", HOSXP_LOCAL_REPLICA_CONNECTION: "" }).localReplica).toBeUndefined();
-    const error = expectConfigError({ ...VALID_ENV, HOSXP_LOCAL_REPLICA_MONITOR_URL: "https://secret-local-password@x" }, "HOSXP_LOCAL_REPLICA_MONITOR_URL");
-    expect(error.message).not.toContain("secret-local-password");
-    expectConfigError({ ...VALID_ENV, HOSXP_LOCAL_REPLICA_MONITOR_URL: url, HOSXP_LOCAL_REPLICA_CONNECTION: "hos xp;" }, "HOSXP_LOCAL_REPLICA_CONNECTION");
-    expectConfigError({ ...VALID_ENV, HOSXP_LOCAL_REPLICA_CONNECTION: "hosxp" }, "HOSXP_LOCAL_REPLICA_MONITOR_URL");
+  it("turns off the Portal replica check when PORTAL_REPLICA_CONNECTION is off", () => {
+    const url = "mysql://portal-monitor:x@198.51.100.40:3306/";
+    for (const off of ["off", "OFF", " off "])
+      expect(
+        loadConfig({ ...VALID_ENV, PORTAL_REPLICA_MONITOR_URL: url, PORTAL_REPLICA_CONNECTION: off, HOSXP_REPLICA_CONNECTION: "hosxp" })
+          .replicaConnections,
+      ).toEqual({ portalConnection: null, hosxpConnection: "hosxp" });
   });
 
   it("configures the Cloudflare connector only with a valid zone", () => {
@@ -164,5 +170,20 @@ describe("loadConfig", () => {
     expect(loadConfig({ ...VALID_ENV, CLOUDFLARE_API_TOKEN: "t", CLOUDFLARE_ZONE_ID: zone }).cloudflare).toEqual({ apiToken: "t", zoneId: zone });
     expectConfigError({ ...VALID_ENV, CLOUDFLARE_API_TOKEN: "t" }, "CLOUDFLARE_ZONE_ID");
     expectConfigError({ ...VALID_ENV, CLOUDFLARE_API_TOKEN: "t", CLOUDFLARE_ZONE_ID: "example.com" }, "CLOUDFLARE_ZONE_ID");
+  });
+});
+
+describe("settings encryption key", () => {
+  it("is optional and parsed when set", () => {
+    expect(loadConfig(VALID_ENV).settingsEncryptionKey).toBeNull();
+    expect(loadConfig({ ...VALID_ENV, SETTINGS_ENCRYPTION_KEY: Buffer.alloc(32, 3).toString("base64") }).settingsEncryptionKey?.length).toBe(32);
+  });
+
+  it("reads an optional Replica Reporter token and rejects a short one without echoing it", () => {
+    expect(loadConfig(VALID_ENV).replicaReportToken).toBeUndefined();
+    const token = "a".repeat(64);
+    expect(loadConfig({ ...VALID_ENV, REPLICA_REPORT_TOKEN: token }).replicaReportToken).toBe(token);
+    expect(() => loadConfig({ ...VALID_ENV, REPLICA_REPORT_TOKEN: "short-secret" })).toThrow(/REPLICA_REPORT_TOKEN/);
+    expect(() => loadConfig({ ...VALID_ENV, REPLICA_REPORT_TOKEN: "short-secret" })).not.toThrow(/short-secret/);
   });
 });

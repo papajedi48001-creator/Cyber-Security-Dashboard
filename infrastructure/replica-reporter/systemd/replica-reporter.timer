@@ -1,0 +1,10 @@
+[Unit]
+Description=Run the Replica Reporter every minute (ADR 0016)
+
+[Timer]
+OnBootSec=1min
+OnUnitActiveSec=60s
+AccuracySec=5s
+
+[Install]
+WantedBy=timers.target
