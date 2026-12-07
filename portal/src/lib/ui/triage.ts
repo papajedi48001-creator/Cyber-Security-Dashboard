@@ -189,6 +189,7 @@ export function sortBoard<T extends { triage: Triage; group?: string }>(tiles: T
 export function dbReplicaTriage(
   pairs: { pair: string; state: "healthy" | "lagging" | "broken" | "stale" | "waiting" }[],
   servers: { name: string; state: "healthy" | "lagging" | "broken" | "unavailable" | "stale" | "not_configured" }[] = [],
+  tables: { table: string; state: "match" | "behind" | "mismatch" | "error" | "stale" }[] = [],
 ): Triage {
   if (pairs.length === 0 && servers.length === 0) return { level: "unknown", text: "ยังไม่มีรายงานจาก Replica Reporter หรือเครื่องที่เพิ่มในตั้งค่า" };
   const names = (list: string[]) => list.join(", ");
@@ -202,6 +203,11 @@ export function dbReplicaTriage(
   if (unknownServers.length) return { level: "unknown", text: `ไม่มีผลตรวจล่าสุด: ${names(unknownServers)}` };
   const lagging = [...pairs.filter((p) => p.state === "lagging").map((p) => p.pair), ...servers.filter((s) => s.state === "lagging").map((s) => s.name)];
   if (lagging.length) return { level: "check", text: `ล่าช้า: ${names(lagging)}` };
+  // Table comparisons (ADR 0019): a replica a few rows behind is normal lag; extra or different rows are not.
+  const mismatched = tables.filter((t) => t.state === "mismatch").map((t) => t.table);
+  if (mismatched.length) return { level: "check", text: `ตารางไม่ตรงกัน: ${names(mismatched)}` };
+  const unread = tables.filter((t) => t.state === "error" || t.state === "stale").map((t) => t.table);
+  if (unread.length) return { level: "unknown", text: `เทียบตารางไม่ได้: ${names(unread)}` };
   const counts = [pairs.length ? `${pairs.length} คู่` : "", servers.length ? `${servers.length} เครื่อง` : ""].filter(Boolean).join(" ");
   return { level: "ok", text: `ทำสำเนาปกติ ${counts}` };
 }

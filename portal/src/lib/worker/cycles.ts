@@ -32,6 +32,8 @@ export interface WorkerDeps {
   checkReplicas?: ReplicaCheckTarget[];
   /** Replica servers added in System Settings (ADR 0018), read fresh on every run. */
   checkReplicaServers?: () => Promise<ReplicaCheckTarget[]>;
+  /** Due master/replica table comparisons (ADR 0019); returns counts per pair, never row data. */
+  compareTables?: (correlationId: string) => Promise<Record<string, unknown>>;
   silentSources: () => Promise<SilentSource[]>;
   log: WorkerLog;
   newCorrelationId: () => string;
@@ -91,6 +93,10 @@ export function createWorkerCycles(deps: WorkerDeps) {
     }),
 
     replica: guarded("replica", async (correlationId) => checkAll(deps.checkReplicas ?? [], correlationId)),
+
+    tableCompare: guarded("table_compare", async (correlationId) =>
+      deps.compareTables ? deps.compareTables(correlationId) : { status: "not_configured" },
+    ),
 
     replicaServers: guarded("replica_servers", async (correlationId) =>
       checkAll(deps.checkReplicaServers ? await deps.checkReplicaServers() : [], correlationId),

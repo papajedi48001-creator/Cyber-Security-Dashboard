@@ -1,7 +1,8 @@
 import Link from "next/link";
 import { ModuleHeader } from "@/components/ModuleHeader";
 import { can } from "@/lib/auth/authorize";
-import { loadServerStatuses, type ServerStatus } from "@/lib/replica/server-status";
+import { loadServerStatuses, loadTableComparisons, type ServerStatus, type TableComparison } from "@/lib/replica/server-status";
+import type { TableState } from "@/lib/replica/table-compare";
 import { MAX_HEALTHY_LAG_SECONDS, type ReplicaViewState } from "@/lib/replica/status";
 import { evaluatePairs, type DatabaseState, type PairState, type PairView, type StoredReport } from "@/lib/db-replica/report";
 import { formatBangkok } from "@/lib/format";
@@ -17,6 +18,66 @@ const SERVER: Record<ReplicaViewState, { text: string; className: string }> = {
   stale: { text: "ไม่ทราบสถานะ (ยังไม่มีผลตรวจล่าสุด)", className: "state-warn" },
   not_configured: { text: "หยุดตรวจ", className: "" },
 };
+
+const TABLE: Record<TableState, { text: string; className: string }> = {
+  match: { text: "ตรงกัน", className: "state-ok" },
+  behind: { text: "replica ตามหลัง (ปกติถ้ามี lag)", className: "state-warn" },
+  mismatch: { text: "ไม่ตรงกัน", className: "state-bad" },
+  error: { text: "อ่านไม่ได้", className: "state-bad" },
+  stale: { text: "ไม่ทราบ (ยังไม่มีผลล่าสุด)", className: "state-warn" },
+};
+
+const n = (value: number | null | undefined) => (value === null || value === undefined ? "-" : value.toLocaleString("en-US"));
+
+function Comparison({ comparison }: { comparison: TableComparison }) {
+  const { pair, tables } = comparison;
+  return (
+    <div className="card">
+      <h3>
+        {pair.name} <span className="muted small">master {pair.masterHost} · replica {pair.replicaHost} · ทุก {pair.intervalMinutes} นาที</span>
+      </h3>
+      <div className="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>ตาราง</th>
+              <th>แถว master</th>
+              <th>แถว replica</th>
+              <th>ต่าง</th>
+              <th>คีย์ล่าสุด (master / replica)</th>
+              <th>สถานะ</th>
+              <th>เทียบเมื่อ</th>
+            </tr>
+          </thead>
+          <tbody>
+            {tables.map((t) => {
+              const state = TABLE[t.state];
+              const error = t.result?.master.error ?? t.result?.replica.error;
+              return (
+                <tr key={t.table}>
+                  <td>{t.table}</td>
+                  <td>{n(t.result?.master.rows)}</td>
+                  <td>{n(t.result?.replica.rows)}</td>
+                  <td>{t.difference === null ? "-" : t.difference > 0 ? `+${n(t.difference)}` : n(t.difference)}</td>
+                  <td>
+                    {t.result?.master.maxKey === null && t.result?.replica.maxKey === null
+                      ? "ไม่มีคีย์ auto-increment"
+                      : `${n(t.result?.master.maxKey)} / ${n(t.result?.replica.maxKey)}`}
+                  </td>
+                  <td className={state.className}>
+                    {state.text}
+                    {t.state === "error" && error && <div className="muted small">{error}</div>}
+                  </td>
+                  <td>{formatBangkok(t.result?.checkedAt ?? null)}</td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  );
+}
 
 function ServerCard({ server }: { server: ServerStatus }) {
   const { view } = server;
@@ -229,6 +290,7 @@ export default async function ReplicaPage() {
   const now = new Date();
   const pairs = evaluatePairs(await replicaReports.all(), now);
   const servers = await loadServerStatuses(now);
+  const comparisons = await loadTableComparisons(now);
   const admin = can(session.user, "config.manage");
   return (
     <>
@@ -254,6 +316,23 @@ export default async function ReplicaPage() {
             <Link href="/settings/replicas">จัดการเครื่อง replica</Link>
           </p>
         )}
+      </section>
+      <section aria-labelledby="compare-heading">
+        <h2 id="compare-heading">เทียบตาราง master / replica</h2>
+        {comparisons.length === 0 ? (
+          <div className="card">
+            <p className="muted">
+              ยังไม่ได้ตั้งค่าการเทียบตาราง{" "}
+              {admin ? <Link href="/settings/table-compare">เลือกฐานข้อมูลและตารางได้ที่ ตั้งค่าระบบ › เทียบตาราง</Link> : "ให้ผู้ดูแลระบบตั้งค่าที่ ตั้งค่าระบบ › เทียบตาราง"}
+            </p>
+          </div>
+        ) : (
+          comparisons.map((c) => <Comparison key={c.pair.id} comparison={c} />)
+        )}
+        <p className="muted small">
+          จำนวนแถวสองฝั่งนับเกือบพร้อมกัน แต่ระหว่างนั้นอาจมีข้อมูลเข้ามาใหม่ replica ที่ตามหลังไม่กี่แถวจึงเป็นเรื่องปกติเมื่อมี lag ถ้า replica มีแถวมากกว่าหรือคีย์ล่าสุดใหม่กว่า master
+          ถือว่าไม่ตรงกัน
+        </p>
       </section>
       <h2>รายงานจาก Replica Reporter</h2>
       {pairs.length === 0 ? (

@@ -34,3 +34,30 @@ systemctl is-active --quiet firewalld && firewall-cmd --permanent --add-rich-rul
 | ไม่ทราบสถานะ | ไม่มีผลตรวจเกิน 15 นาที | ตรวจว่า worker ของ Portal ทำงานอยู่ |
 
 ผิดปกติติดกัน 2 รอบ (10 นาที) worker เปิด incident P3 หมวด `replica_health` ให้อัตโนมัติ
+
+## 4. เทียบตาราง master / replica
+
+ตาม [ADR 0019](../adr/0019-compare-chosen-tables-between-master-and-replica.md) Portal นับจำนวนแถวและอ่านคีย์ auto-increment ล่าสุดของตารางที่เลือกทั้งสองฝั่ง ตามรอบที่ตั้ง (15-1440 นาที) ผลแสดงที่หน้า MariaDB Replica
+
+1. บน **ทั้ง master และ replica** (รันเป็น root) สร้างบัญชี `portal-compare` ให้สิทธิ์ SELECT **เฉพาะตารางที่จะเทียบ** การสร้างบัญชีบน master ที่ใช้งานจริงต้องได้รับอนุมัติจากโรงพยาบาลก่อน:
+
+   ```bash
+   PORTAL_IP=<IP ของเครื่องที่รัน Portal>; read -rsp 'รหัสผ่านของ portal-compare: ' PW; echo
+   mariadb -e "CREATE USER IF NOT EXISTS 'portal-compare'@'$PORTAL_IP' IDENTIFIED BY '$PW'; ALTER USER 'portal-compare'@'$PORTAL_IP' IDENTIFIED BY '$PW';"; unset PW
+   for T in hos.ovst hos.opitemrece; do mariadb -e "GRANT SELECT ON \`${T%%.*}\`.\`${T#*.}\` TO 'portal-compare'@'$PORTAL_IP';"; done
+   mariadb -e "SHOW GRANTS FOR 'portal-compare'@'$PORTAL_IP';"
+   ```
+
+   แก้รายการหลัง `for T in` ให้ตรงกับตารางที่จะเทียบ `SHOW GRANTS` ต้องเห็นแค่ `USAGE` และ `SELECT` ของตารางเหล่านั้น ห้าม grant `*.*`
+2. เปิดพอร์ต 3306 บนเครื่องนั้นให้ IP ของ Portal เท่านั้น (ดูคำสั่ง firewall ในข้อ 1)
+3. ใน Portal: ตั้งค่าระบบ › **เทียบตาราง** › เพิ่มคู่เทียบ ใส่ข้อมูลทั้งสองเครื่อง ตาราง (บรรทัดละ `ฐานข้อมูล.ตาราง`) และรอบ ผลแรกขึ้นภายใน 1-2 นาที
+
+| สถานะ | ความหมาย |
+|---|---|
+| ตรงกัน | จำนวนแถวและคีย์ล่าสุดเท่ากัน |
+| replica ตามหลัง | replica มีแถวน้อยกว่าและคีย์เก่ากว่า เป็นปกติเมื่อมี lag ถ้าไม่หายในรอบถัดไปให้ดูสถานะ replication |
+| ไม่ตรงกัน | replica มีแถวมากกว่าหรือคีย์ใหม่กว่า master ควรตรวจว่ามีการเขียนลง replica โดยตรงหรือไม่ |
+| อ่านไม่ได้ | ต่อไม่ได้ ไม่มีสิทธิ์ ไม่พบตาราง หรือนับเกิน 60 วินาที ดูข้อความใต้สถานะ |
+| ไม่ทราบ | ยังไม่มีผลในสองรอบล่าสุด ตรวจว่า worker ทำงานอยู่ |
+
+ตารางขนาดใหญ่มาก (InnoDB หลายสิบล้านแถว) นับนานและเพิ่มภาระบน master ให้เลือกเฉพาะตารางสำคัญและตั้งรอบให้ห่าง เช่น 60 นาทีขึ้นไป

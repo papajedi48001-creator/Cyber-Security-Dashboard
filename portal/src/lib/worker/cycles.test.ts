@@ -125,4 +125,13 @@ describe("worker cycles", () => {
     await none.cycles.replicaServers();
     expect(none.logs[0]).toMatchObject({ event: "replica_servers", detail: { status: "not_configured" } });
   });
+
+  it("runs due table comparisons and logs only counts per pair", async () => {
+    const off = deps();
+    await off.cycles.tableCompare();
+    expect(off.logs[0]).toMatchObject({ event: "table_compare", detail: { status: "not_configured" } });
+    const on = deps({ compareTables: async () => ({ pairs: [{ id: "cmp1", tables: 2, errors: 0 }] }) });
+    await on.cycles.tableCompare();
+    expect(on.logs[0]).toMatchObject({ event: "table_compare", detail: { pairs: [{ id: "cmp1", tables: 2, errors: 0 }] } });
+  });
 });

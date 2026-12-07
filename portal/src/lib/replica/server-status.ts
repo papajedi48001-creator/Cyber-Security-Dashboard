@@ -5,6 +5,7 @@ import { prisma } from "../db/client";
 import { PrismaReplicaStore } from "../db/replica-store";
 import { getServices } from "../server/context";
 import { replicaServerSource } from "./servers";
+import { evaluateTable, tableKey, type TableComparePairView, type TableResult, type TableState } from "./table-compare";
 import { replicaView, type ReplicaCheck, type ReplicaViewState } from "./status";
 
 export interface ServerStatus {
@@ -31,3 +32,26 @@ export async function loadServerStatuses(now: Date): Promise<ServerStatus[]> {
   );
 }
 
+
+export interface TableComparison {
+  pair: TableComparePairView;
+  tables: { table: string; result: TableResult | null; state: TableState; difference: number | null }[];
+}
+
+/** Latest numbers for each table of each enabled comparison pair (ADR 0019); missing or old shows as stale. */
+export async function loadTableComparisons(now: Date): Promise<TableComparison[]> {
+  const { tableCompare, tableCompareResults } = getServices();
+  const pairs = await tableCompare.listForDisplay();
+  return Promise.all(
+    pairs.map(async (pair) => {
+      const stored = await tableCompareResults.forPair(pair.id);
+      return {
+        pair,
+        tables: pair.tables.map((t) => {
+          const result = stored.get(tableKey(t)) ?? null;
+          return { table: tableKey(t), result, ...evaluateTable(result, pair.intervalMinutes, now) };
+        }),
+      };
+    }),
+  );
+}

@@ -189,6 +189,7 @@ const CYCLE_MODULES: Record<string, ModuleId> = {
   replica: "cloud-backup",
   // Replica servers added in System Settings (ADR 0018) are shown on the MariaDB Replica page.
   replica_servers: "db-replica",
+  table_compare: "db-replica",
 };
 
 export function moduleForCycle(cycle: string): ModuleId | undefined {

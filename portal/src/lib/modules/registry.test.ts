@@ -70,6 +70,7 @@ describe("module registry", () => {
   it("does not poll the connector of a disabled module", () => {
     expect(moduleForCycle("ports")).toBe("port-exposure");
     expect(moduleForCycle("replica_servers")).toBe("db-replica");
+    expect(moduleForCycle("table_compare")).toBe("db-replica");
     expect(moduleForCycle("cloudflare_waf")).toBe("cloud-waf");
     expect(moduleForCycle("source_health")).toBe("log-sources");
     expect(isModuleEnabled(moduleForCycle("ports")!, { "port-exposure": false })).toBe(false);

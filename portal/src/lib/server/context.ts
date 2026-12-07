@@ -32,6 +32,8 @@ import { PrismaReplicaStore } from "../db/replica-store";
 import { PrismaDbReplicaReportStore } from "../db/db-replica-report-store";
 import { PrismaReplicaServerStore } from "../db/replica-server-store";
 import { createReplicaServerSettings, type ReplicaServerSettings } from "../replica/servers";
+import { PrismaTableCompareResultStore, PrismaTableCompareStore } from "../db/table-compare-store";
+import { createTableCompareSettings, type TableCompareSettings } from "../replica/table-compare";
 import { replicaTargets, type ReplicaStore, type ReplicaTarget } from "../replica/service";
 
 export interface Services {
@@ -56,6 +58,9 @@ export interface Services {
   replicaReports: PrismaDbReplicaReportStore;
   /** Replica servers the Portal checks itself, added in System Settings (ADR 0018). */
   replicaServers: ReplicaServerSettings;
+  /** Master/replica table comparisons (ADR 0019): settings, and the latest numbers per table. */
+  tableCompare: TableCompareSettings;
+  tableCompareResults: PrismaTableCompareResultStore;
 }
 
 let services: Services | undefined;
@@ -133,6 +138,8 @@ export function getServices(): Services {
     })),
     replicaReports: new PrismaDbReplicaReportStore(prisma),
     replicaServers: createReplicaServerSettings({ store: new PrismaReplicaServerStore(prisma), audit, box }),
+    tableCompare: createTableCompareSettings({ store: new PrismaTableCompareStore(prisma), audit, box }),
+    tableCompareResults: new PrismaTableCompareResultStore(prisma),
   };
   return services;
 }

@@ -13,6 +13,8 @@ import { processEvidenceInbox } from "./lib/backups/inbox";
 import { readFilesStatus, writeDestroyInstruction } from "./lib/backup-files/exchange";
 import { evaluateFilesStatus } from "./lib/backup-files/status";
 import { createReplicaMonitor } from "./lib/replica/service";
+import { runComparison } from "./lib/replica/table-compare";
+import { openSqlSession } from "./lib/db/table-compare-store";
 import { getServices } from "./lib/server/context";
 import { silentSources } from "./lib/sources";
 import { createIndexerClient, httpsTransport, type WazuhAlertSource } from "./lib/wazuh/client";
@@ -26,12 +28,14 @@ const PORT_INTERVAL_MS = 5 * 60_000;
 const WAF_INTERVAL_MS = 15 * 60_000;
 const BACKUP_INBOX_INTERVAL_MS = 5 * 60_000;
 const REPLICA_INTERVAL_MS = 5 * 60_000;
+/** How often the worker looks for due table comparisons; each pair has its own interval (15-1440 min). */
+const TABLE_COMPARE_TICK_MS = 60_000;
 const BACKUP_FILES_INTERVAL_MS = 5 * 60_000;
 
 const log = (event: string, detail: Record<string, unknown>) =>
   console.log(JSON.stringify({ at: new Date().toISOString(), event, ...detail }));
 
-const { config, audit, incidents, notifier, ports, waf, backups, backupFiles, replicas, modules, connectors, replicaServers } = getServices();
+const { config, audit, incidents, notifier, ports, waf, backups, backupFiles, replicas, modules, connectors, replicaServers, tableCompare, tableCompareResults } = getServices();
 const inbox = config.backupEvidenceInbox;
 const gdccFiles = config.gdccFiles;
 const readReplica = config.replicaMonitorUrl ? replicaStatusReader(config.replicaMonitorUrl) : null;
@@ -84,6 +88,19 @@ const cycles = createWorkerCycles({
         store: new PrismaReplicaStore(prisma, server.source),
       }).check,
     })),
+  // Table comparisons (ADR 0019): a pair is marked as run before it starts, so a failing pair waits
+  // its full interval instead of retrying every minute against a production master.
+  compareTables: async () => {
+    const now = new Date();
+    const pairs = [];
+    for (const job of await tableCompare.duePairs(now)) {
+      await tableCompare.markRun(job.id, now);
+      const results = await runComparison(job, openSqlSession);
+      for (const { table, result } of results) await tableCompareResults.save(job.id, table, result);
+      pairs.push({ id: job.id, tables: results.length, errors: results.filter((r) => r.result.master.error || r.result.replica.error).length });
+    }
+    return pairs.length ? { pairs } : { status: "nothing_due" };
+  },
   log,
   newCorrelationId: randomUUID,
 });
@@ -113,6 +130,7 @@ every("notifications", NOTIFY_INTERVAL_MS, cycles.notifications);
 if (inbox) every("backup_inbox", BACKUP_INBOX_INTERVAL_MS, cycles.backupInbox);
 if (replicaMonitors.length) every("replica", REPLICA_INTERVAL_MS, cycles.replica);
 every("replica_servers", REPLICA_INTERVAL_MS, cycles.replicaServers);
+every("table_compare", TABLE_COMPARE_TICK_MS, cycles.tableCompare);
 if (gdccFiles) every("backup_files", BACKUP_FILES_INTERVAL_MS, cycles.backupFiles);
 
 for (const signal of ["SIGINT", "SIGTERM"] as const) {
