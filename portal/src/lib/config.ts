@@ -26,7 +26,7 @@ export interface PortalConfig {
   /** Directory where GDCC backup evidence CSV files arrive (ADR 0009). */
   backupEvidenceInbox?: string;
   /** HOSxP backup files on GDCC (ADR 0011): status fetched by sync, and the outbox for held destroy requests (requests off without it). */
-  /** restoreDestination: user@host of the read-only hosxp-restore account, for the sftp download commands (ADR 0018). */
+  /** restoreDestination: user@host of the read-only hosxp-restore account, for the sftp download commands (ADR 0017). */
   gdccFiles?: { statusPath: string; requestsOutbox?: string; restoreDestination?: string };
   /** mysql:// URL of the monitor-only account on the GDCC Portal database replica. */
   replicaMonitorUrl?: string;
