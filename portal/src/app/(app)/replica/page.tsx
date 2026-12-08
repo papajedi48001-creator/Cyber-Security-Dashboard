@@ -5,7 +5,7 @@ import { can } from "@/lib/auth/authorize";
 import { boardSummary, compareMatrix, type BoardStat } from "@/lib/replica/board";
 import { loadGdccStatuses, loadServerStatuses, loadTableComparisons, type ServerStatus, type TableComparison } from "@/lib/replica/server-status";
 import { describeCompareError, type TableState } from "@/lib/replica/table-compare";
-import { MAX_HEALTHY_LAG_SECONDS, type ReplicaViewState } from "@/lib/replica/status";
+import type { ReplicaViewState } from "@/lib/replica/status";
 import { evaluatePairs, type DatabaseState, type PairState, type PairView, type StoredReport } from "@/lib/db-replica/report";
 import { formatBangkok } from "@/lib/format";
 import { getModule } from "@/lib/modules/registry";
