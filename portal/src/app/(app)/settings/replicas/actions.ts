@@ -6,11 +6,16 @@ import { ReplicaServerError, type ReplicaServerInput } from "@/lib/replica/serve
 import { evaluateReplicaStatus, sanitizeReplicaError } from "@/lib/replica/status";
 import { getServices, newCorrelationId } from "@/lib/server/context";
 import { requireActionSession } from "@/lib/server/session";
+import { formDraft, type FormDraft } from "@/lib/ui/form-draft";
 
 export interface ReplicaServerFormState {
   ok?: boolean;
   message?: string;
+  /** What admin typed, without the password, so a refused form is not wiped. */
+  draft?: FormDraft;
 }
+
+const DRAFT_FIELDS = ["name", "host", "port", "username", "connection"] as const;
 
 const field = (form: FormData, name: string) => form.get(name)?.toString() ?? "";
 
@@ -25,14 +30,14 @@ function input(form: FormData): ReplicaServerInput {
   };
 }
 
-async function guard(run: () => Promise<string>): Promise<ReplicaServerFormState> {
+async function guard(run: () => Promise<string>, form?: FormData): Promise<ReplicaServerFormState> {
   try {
     const message = await run();
     revalidatePath("/settings/replicas");
     revalidatePath("/replica");
     return { ok: true, message };
   } catch (error) {
-    if (error instanceof ReplicaServerError) return { ok: false, message: error.message };
+    if (error instanceof ReplicaServerError) return { ok: false, message: error.message, draft: form ? formDraft(form, DRAFT_FIELDS) : undefined };
     throw error;
   }
 }
@@ -42,7 +47,7 @@ export async function addReplicaServerAction(_state: ReplicaServerFormState, for
   return guard(async () => {
     await getServices().replicaServers.add(session.user, input(form), newCorrelationId());
     return "เพิ่มแล้ว Portal จะเริ่มตรวจภายใน 5 นาที รหัสจะไม่แสดงอีก";
-  });
+  }, form);
 }
 
 export async function saveReplicaServerAction(_state: ReplicaServerFormState, form: FormData): Promise<ReplicaServerFormState> {
@@ -50,7 +55,7 @@ export async function saveReplicaServerAction(_state: ReplicaServerFormState, fo
   return guard(async () => {
     await getServices().replicaServers.update(session.user, field(form, "id"), input(form), newCorrelationId());
     return "บันทึกแล้ว";
-  });
+  }, form);
 }
 
 export async function toggleReplicaServerAction(_state: ReplicaServerFormState, form: FormData): Promise<ReplicaServerFormState> {

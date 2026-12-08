@@ -1,6 +1,7 @@
 "use client";
 
 import { useActionState } from "react";
+import type { FormDraft } from "@/lib/ui/form-draft";
 import { addTableCompareAction, saveTableCompareAction, toggleTableCompareAction, type TableCompareFormState } from "./actions";
 
 export interface PairValues {
@@ -26,25 +27,41 @@ function Result({ state }: { state: TableCompareFormState }) {
   );
 }
 
+/** The value a field shows: what admin just typed if the server refused it, else the saved value, else the default. */
+function shown(draft: FormDraft | undefined, values: PairValues | undefined, key: keyof PairValues & keyof FormDraft, fallback: string | number) {
+  return draft?.[key] ?? (values ? String(values[key]) : String(fallback));
+}
+
+/** Remount the fields when a refused submit returns a draft, so they show it instead of going blank. */
+const draftKey = (draft?: FormDraft) => (draft ? JSON.stringify(draft) : "saved");
+
 const grid = { border: 0, padding: 0, margin: 0, display: "grid", gap: 10 } as const;
 
-function Side({ prefix, label, values, editing }: { prefix: "master" | "replica"; label: string; values?: PairValues; editing: boolean }) {
+function Side({ prefix, label, values, draft, editing }: { prefix: "master" | "replica"; label: string; values?: PairValues; draft?: FormDraft; editing: boolean }) {
   return (
     <fieldset style={{ border: "1px solid var(--line, #ddd)", borderRadius: 8, padding: 10, margin: 0, display: "grid", gap: 8 }}>
       <legend>{label}</legend>
-      <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 3fr) minmax(0, 1fr)", gap: 10, alignItems: "end" }}>
+      <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr) 6.5em", gap: 10, alignItems: "end" }}>
         <label>
           ที่อยู่เครื่อง
-          <input name={`${prefix}Host`} required defaultValue={values?.[`${prefix}Host`] ?? ""} autoComplete="off" />
+          <input name={`${prefix}Host`} required defaultValue={shown(draft, values, `${prefix}Host`, "")} autoComplete="off" />
         </label>
         <label>
           พอร์ต
-          <input name={`${prefix}Port`} inputMode="numeric" defaultValue={values?.[`${prefix}Port`] ?? 3306} autoComplete="off" />
+          <input
+            name={`${prefix}Port`}
+            required
+            inputMode="numeric"
+            pattern="[0-9]{1,5}"
+            title="ตัวเลข 1-65535"
+            defaultValue={shown(draft, values, `${prefix}Port`, 3306)}
+            autoComplete="off"
+          />
         </label>
       </div>
       <label>
         บัญชี (SELECT เฉพาะตารางที่เลือก)
-        <input name={`${prefix}User`} required defaultValue={values?.[`${prefix}User`] ?? "portal-compare"} autoComplete="off" />
+        <input name={`${prefix}User`} required defaultValue={shown(draft, values, `${prefix}User`, "portal-compare")} autoComplete="off" />
       </label>
       <label>
         รหัสผ่าน
@@ -60,24 +77,24 @@ function Side({ prefix, label, values, editing }: { prefix: "master" | "replica"
   );
 }
 
-function Fields({ values, editing }: { values?: PairValues; editing: boolean }) {
+function Fields({ values, draft, editing }: { values?: PairValues; draft?: FormDraft; editing: boolean }) {
   return (
     <>
       <label>
         ชื่อคู่เทียบ
-        <input name="name" required maxLength={64} defaultValue={values?.name ?? ""} placeholder="เช่น HOSxP .254 / .252" autoComplete="off" />
+        <input name="name" required maxLength={64} defaultValue={shown(draft, values, "name", "")} placeholder="เช่น HOSxP .254 / .252" autoComplete="off" />
       </label>
       <div className="side-grid">
-        <Side prefix="master" label="Master" values={values} editing={editing} />
-        <Side prefix="replica" label="Replica" values={values} editing={editing} />
+        <Side prefix="master" label="Master" values={values} draft={draft} editing={editing} />
+        <Side prefix="replica" label="Replica" values={values} draft={draft} editing={editing} />
       </div>
       <label>
         ตารางที่จะเทียบ (บรรทัดละ 1 ตาราง รูปแบบ ฐานข้อมูล.ตาราง สูงสุด 50 ตาราง)
-        <textarea name="tables" required rows={5} defaultValue={values?.tables ?? ""} placeholder={"hos.ovst\nhos.opitemrece"} />
+        <textarea name="tables" required rows={5} defaultValue={shown(draft, values, "tables", "")} placeholder={"hos.ovst\nhos.opitemrece"} />
       </label>
       <label>
         เทียบทุกกี่นาที (15-1440)
-        <input name="intervalMinutes" inputMode="numeric" defaultValue={values?.intervalMinutes ?? 30} />
+        <input name="intervalMinutes" type="number" required min={15} max={1440} step={1} defaultValue={shown(draft, values, "intervalMinutes", 30)} />
       </label>
     </>
   );
@@ -89,7 +106,7 @@ export function AddPairForm({ csrf, disabled }: { csrf: string; disabled: boolea
     <form className="stack" action={action}>
       <input type="hidden" name="csrf" value={csrf} />
       <fieldset disabled={disabled} style={grid}>
-        <Fields editing={false} />
+        <Fields key={draftKey(state.draft)} draft={state.draft} editing={false} />
         <div className="row">
           <button type="submit" disabled={pending}>
             {pending ? "กำลังเพิ่ม..." : "เพิ่มคู่เทียบ"}
@@ -121,7 +138,7 @@ export function PairControls({ csrf, values, disabled }: { csrf: string; values:
           <input type="hidden" name="csrf" value={csrf} />
           <input type="hidden" name="id" value={values.id} />
           <fieldset disabled={disabled} style={grid}>
-            <Fields values={values} editing />
+            <Fields key={draftKey(saved.draft)} values={values} draft={saved.draft} editing />
             <div className="row">
               <button type="submit" disabled={saving}>
                 {saving ? "กำลังบันทึก..." : "บันทึก"}

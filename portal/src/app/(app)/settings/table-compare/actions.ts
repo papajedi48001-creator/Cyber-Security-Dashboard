@@ -4,11 +4,16 @@ import { revalidatePath } from "next/cache";
 import { TableCompareError, type TableCompareInput } from "@/lib/replica/table-compare";
 import { getServices, newCorrelationId } from "@/lib/server/context";
 import { requireActionSession } from "@/lib/server/session";
+import { formDraft, type FormDraft } from "@/lib/ui/form-draft";
 
 export interface TableCompareFormState {
   ok?: boolean;
   message?: string;
+  /** What admin typed, without passwords, so a refused form is not wiped. */
+  draft?: FormDraft;
 }
+
+const DRAFT_FIELDS = ["name", "masterHost", "masterPort", "masterUser", "replicaHost", "replicaPort", "replicaUser", "tables", "intervalMinutes"] as const;
 
 const field = (form: FormData, name: string) => form.get(name)?.toString() ?? "";
 
@@ -28,14 +33,14 @@ function input(form: FormData): TableCompareInput {
   };
 }
 
-async function guard(run: () => Promise<string>): Promise<TableCompareFormState> {
+async function guard(run: () => Promise<string>, form?: FormData): Promise<TableCompareFormState> {
   try {
     const message = await run();
     revalidatePath("/settings/table-compare");
     revalidatePath("/replica");
     return { ok: true, message };
   } catch (error) {
-    if (error instanceof TableCompareError) return { ok: false, message: error.message };
+    if (error instanceof TableCompareError) return { ok: false, message: error.message, draft: form ? formDraft(form, DRAFT_FIELDS) : undefined };
     throw error;
   }
 }
@@ -45,7 +50,7 @@ export async function addTableCompareAction(_state: TableCompareFormState, form:
   return guard(async () => {
     await getServices().tableCompare.add(session.user, input(form), newCorrelationId());
     return "เพิ่มแล้ว ผลแรกจะขึ้นภายใน 1-2 นาที รหัสจะไม่แสดงอีก";
-  });
+  }, form);
 }
 
 export async function saveTableCompareAction(_state: TableCompareFormState, form: FormData): Promise<TableCompareFormState> {
@@ -53,7 +58,7 @@ export async function saveTableCompareAction(_state: TableCompareFormState, form
   return guard(async () => {
     await getServices().tableCompare.update(session.user, field(form, "id"), input(form), newCorrelationId());
     return "บันทึกแล้ว จะเทียบใหม่ภายใน 1-2 นาที";
-  });
+  }, form);
 }
 
 export async function toggleTableCompareAction(_state: TableCompareFormState, form: FormData): Promise<TableCompareFormState> {

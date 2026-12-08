@@ -1,6 +1,7 @@
 "use client";
 
 import { useActionState } from "react";
+import type { FormDraft } from "@/lib/ui/form-draft";
 import {
   addReplicaServerAction,
   saveReplicaServerAction,
@@ -28,26 +29,34 @@ function Result({ state }: { state: ReplicaServerFormState }) {
   );
 }
 
-function Fields({ values, editing }: { values?: ServerValues; editing: boolean }) {
+/** The value a field shows: what admin just typed if the server refused it, else the saved value, else the default. */
+function shown(draft: FormDraft | undefined, values: ServerValues | undefined, key: keyof ServerValues & keyof FormDraft, fallback: string | number) {
+  return draft?.[key] ?? (values ? String(values[key]) : String(fallback));
+}
+
+/** Remount the fields when a refused submit returns a draft, so they show it instead of going blank. */
+const draftKey = (draft?: FormDraft) => (draft ? JSON.stringify(draft) : "saved");
+
+function Fields({ values, draft, editing }: { values?: ServerValues; draft?: FormDraft; editing: boolean }) {
   return (
     <>
       <label>
         ชื่อที่แสดง
-        <input name="name" required maxLength={64} defaultValue={values?.name ?? ""} placeholder="เช่น HOSxP replica ในโรงพยาบาล" autoComplete="off" />
+        <input name="name" required maxLength={64} defaultValue={shown(draft, values, "name", "")} placeholder="เช่น HOSxP replica ในโรงพยาบาล" autoComplete="off" />
       </label>
       <div className="row" style={{ gap: 10, alignItems: "end" }}>
         <label style={{ flex: 3 }}>
           ที่อยู่เครื่อง (IP หรือชื่อเครื่อง)
-          <input name="host" required defaultValue={values?.host ?? ""} autoComplete="off" />
+          <input name="host" required defaultValue={shown(draft, values, "host", "")} autoComplete="off" />
         </label>
         <label style={{ flex: 1 }}>
           พอร์ต
-          <input name="port" inputMode="numeric" defaultValue={values?.port ?? 3306} autoComplete="off" />
+          <input name="port" required inputMode="numeric" pattern="[0-9]{1,5}" title="ตัวเลข 1-65535" defaultValue={shown(draft, values, "port", 3306)} autoComplete="off" />
         </label>
       </div>
       <label>
         บัญชี monitor (สิทธิ์ SLAVE MONITOR อย่างเดียว)
-        <input name="username" required defaultValue={values?.username ?? "portal-monitor"} autoComplete="off" />
+        <input name="username" required defaultValue={shown(draft, values, "username", "portal-monitor")} autoComplete="off" />
       </label>
       <label>
         รหัสผ่าน
@@ -61,7 +70,7 @@ function Fields({ values, editing }: { values?: ServerValues; editing: boolean }
       </label>
       <label>
         ชื่อ replication connection (เว้นว่างถ้าเป็น connection เดียวแบบไม่มีชื่อ)
-        <input name="connection" defaultValue={values?.connection ?? ""} autoComplete="off" />
+        <input name="connection" defaultValue={shown(draft, values, "connection", "")} autoComplete="off" />
       </label>
     </>
   );
@@ -73,7 +82,7 @@ export function AddServerForm({ csrf, disabled }: { csrf: string; disabled: bool
     <form className="stack" action={action}>
       <input type="hidden" name="csrf" value={csrf} />
       <fieldset disabled={disabled} style={{ border: 0, padding: 0, margin: 0, display: "grid", gap: 10 }}>
-        <Fields editing={false} />
+        <Fields key={draftKey(state.draft)} draft={state.draft} editing={false} />
         <div className="row">
           <button type="submit" disabled={pending}>
             {pending ? "กำลังเพิ่ม..." : "เพิ่มเครื่อง"}
@@ -116,7 +125,7 @@ export function ServerControls({ csrf, values, disabled }: { csrf: string; value
           <input type="hidden" name="csrf" value={csrf} />
           <input type="hidden" name="id" value={values.id} />
           <fieldset disabled={disabled} style={{ border: 0, padding: 0, margin: 0, display: "grid", gap: 10 }}>
-            <Fields values={values} editing />
+            <Fields key={draftKey(saved.draft)} values={values} draft={saved.draft} editing />
             <div className="row">
               <button type="submit" disabled={saving}>
                 {saving ? "กำลังบันทึก..." : "บันทึก"}
