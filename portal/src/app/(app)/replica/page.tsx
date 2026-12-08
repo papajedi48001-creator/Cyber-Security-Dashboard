@@ -36,14 +36,14 @@ const at = (date: Date | null | undefined) => (date ? hm.format(date) : "-");
 
 function StatCard({ label, stat }: { label: string; stat: BoardStat }) {
   return (
-    <div className={`stat-card tone-${stat.tone}`}>
-      <span className="stat-ring" style={{ "--fill": `${Math.round(stat.fraction * 360)}deg` } as CSSProperties} aria-hidden="true">
-        <span className={stat.tone === "warn" || stat.tone === "bad" ? "stat-ping" : undefined} />
+    <div className={`rb-stat-card rb-tone-${stat.tone}`}>
+      <span className="rb-stat-ring" style={{ "--fill": `${Math.round(stat.fraction * 360)}deg` } as CSSProperties} aria-hidden="true">
+        <span className={stat.tone === "warn" || stat.tone === "bad" ? "rb-stat-ping" : undefined} />
       </span>
-      <div className="stat-text">
-        <span className="stat-label">{label}</span>
-        <span className="stat-value">{stat.value}</span>
-        <span className="stat-note">{stat.note}</span>
+      <div className="rb-stat-text">
+        <span className="rb-stat-label">{label}</span>
+        <span className="rb-stat-value">{stat.value}</span>
+        <span className="rb-stat-note">{stat.note}</span>
       </div>
     </div>
   );
@@ -51,10 +51,10 @@ function StatCard({ label, stat }: { label: string; stat: BoardStat }) {
 
 function Radar() {
   return (
-    <svg className="radar" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
+    <svg className="rb-radar" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
       <circle cx="12" cy="12" r="9" />
       <circle cx="12" cy="12" r="4" />
-      <g className="radar-arm">
+      <g className="rb-radar-arm">
         <path d="M12 12V3" />
         <path d="M12 3a9 9 0 0 1 7.8 4.5L12 12z" fill="currentColor" fillOpacity="0.25" stroke="none" />
       </g>
@@ -75,25 +75,25 @@ function ServerRow({ server }: { server: ServerStatus }) {
   const live = view.state === "healthy" || view.state === "lagging";
   const old = view.state === "stale" || view.state === "unavailable" || view.state === "not_configured";
   return (
-    <div className={`replica-row row-${view.state}${old ? " hatched" : ""}`}>
-      <span className={`led ${live ? "led-live" : ""}`} aria-hidden="true" />
-      <div className="replica-name">
+    <div className={`rb-replica-row rb-row-${view.state}${old ? " rb-hatched" : ""}`}>
+      <span className={`rb-led${live ? " rb-led-live" : ""}`} aria-hidden="true" />
+      <div className="rb-replica-name">
         <strong>{server.name}</strong>
         <span className="muted small">
           {server.location ?? `${server.host}:${server.port}`}
           {server.connection ? ` · ${server.connection}` : ""}
         </span>
       </div>
-      <div className="flow">
+      <div className="rb-flow">
         <span className="muted small">master</span>
-        <div className={`rail${live ? "" : " rail-dead"}`} aria-hidden="true">
+        <div className={`rb-rail${live ? "" : " rb-rail-dead"}`} aria-hidden="true">
           {live && (
             <>
-              <span className="comet">
+              <span className="rb-comet">
                 <i />
                 <Arrow />
               </span>
-              <span className="comet comet-2">
+              <span className="rb-comet rb-comet-2">
                 <i />
                 <Arrow />
               </span>
@@ -108,7 +108,7 @@ function ServerRow({ server }: { server: ServerStatus }) {
       <span className="muted">ตรวจ {at(check?.checkedAt)}</span>
       <span className={state.className}>{state.text}</span>
       {(check?.binlog || (view.reason && view.state !== "healthy")) && (
-        <div className="replica-detail muted small">
+        <div className="rb-replica-detail muted small">
           {check && !old && `IO ${check.ioRunning ? "Yes" : "No"} / SQL ${check.sqlRunning ? "Yes" : "No"}`}
           {check?.binlog &&
             ` · ${old ? "binlog ล่าสุดที่รู้" : "binlog"} ${check.binlog.execFile} : ${check.binlog.execPos.toLocaleString("en-US")}${old && check.binlogAt ? ` (${formatBangkok(check.binlogAt)})` : ""}`}
@@ -136,9 +136,9 @@ function Cell({ cell }: { cell: TableComparison["tables"][number] | null }) {
     ? `master ${n(cell.result.master.rows)} / replica ${n(cell.result.replica.rows)}${cell.result.master.maxKey !== null || cell.result.replica.maxKey !== null ? ` · คีย์ล่าสุด ${n(cell.result.master.maxKey)} / ${n(cell.result.replica.maxKey)}` : ""}`
     : undefined;
   return (
-    <span className={`cell cell-${cell.state}`} title={detail}>
-      <span className="cell-main">
-        <svg className="draw" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" aria-hidden="true">
+    <span className={`rb-cell rb-cell-${cell.state}`} title={detail}>
+      <span className="rb-cell-main">
+        <svg className="rb-draw" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" aria-hidden="true">
           <path pathLength={1} d={CELL_ICON[cell.state]} />
         </svg>
         {text}
@@ -153,10 +153,10 @@ function Matrix({ comparisons }: { comparisons: TableComparison[] }) {
   const cols = `minmax(140px, 1fr) 130px repeat(${comparisons.length}, minmax(170px, 1fr))`;
   return (
     <div className="table-wrap">
-      <div className="matrix" style={{ gridTemplateColumns: cols }} role="table" aria-label="เทียบตาราง master / replica">
-        <div className="matrix-head" role="row">
+      <div className="rb-matrix" style={{ gridTemplateColumns: cols }} role="table" aria-label="เทียบตาราง master / replica">
+        <div className="rb-matrix-head" role="row">
           <span role="columnheader">ตาราง</span>
-          <span role="columnheader" className="num">แถว master</span>
+          <span role="columnheader" className="rb-num">แถว master</span>
           {comparisons.map((c) => (
             <span role="columnheader" key={c.pair.id}>
               → {c.pair.name}
@@ -170,9 +170,9 @@ function Matrix({ comparisons }: { comparisons: TableComparison[] }) {
         {rows.map((r, i) => {
           const masterRows = r.cells.find((c) => c?.result?.master.rows != null)?.result?.master.rows;
           return (
-            <div className="matrix-row" role="row" key={r.table} style={{ animationDelay: `${i * 60}ms` }}>
+            <div className="rb-matrix-row" role="row" key={r.table} style={{ animationDelay: `${i * 60}ms` }}>
               <strong role="cell">{r.table}</strong>
-              <span role="cell" className="num">{n(masterRows)}</span>
+              <span role="cell" className="rb-num">{n(masterRows)}</span>
               {r.cells.map((c, j) => (
                 <span role="cell" key={comparisons[j]?.pair.id ?? j}>
                   <Cell cell={c} />
@@ -356,25 +356,25 @@ export default async function ReplicaPage() {
   return (
     <>
       <ModuleHeader name={getModule("db-replica").name} />
-      <div className="stat-grid">
+      <div className="rb-stat-grid">
         <StatCard label="replica ทำงานปกติ" stat={summary.replicas} />
         <StatCard label="ล่าช้าสูงสุด" stat={summary.lag} />
         <StatCard label="ตารางที่ตรงกัน" stat={summary.tables} />
         <StatCard label="ต้องดู" stat={summary.attention} />
       </div>
-      <section className="board" aria-labelledby="servers-heading">
-        <div className="board-head">
+      <section className="rb-board" aria-labelledby="servers-heading">
+        <div className="rb-board-head">
           <Radar />
           <h2 id="servers-heading">เครื่อง replica</h2>
           <span className="muted small">ตรวจทุก 5 นาที</span>
           {admin && (
-            <Link className="small board-link" href="/settings/replicas">
+            <Link className="small rb-board-link" href="/settings/replicas">
               {added.length > 0 ? "จัดการเครื่อง replica" : "เพิ่มเครื่อง replica"}
             </Link>
           )}
         </div>
         {servers.length === 0 ? (
-          <p className="muted board-empty">
+          <p className="muted rb-board-empty">
             ยังไม่มีเครื่อง replica ที่ตรวจ{" "}
             {admin ? <Link href="/settings/replicas">เพิ่มได้ที่ ตั้งค่าระบบ › เครื่อง replica</Link> : "ให้ผู้ดูแลระบบเพิ่มที่ ตั้งค่าระบบ › เครื่อง replica"}
           </p>
@@ -382,25 +382,25 @@ export default async function ReplicaPage() {
           servers.map((server) => <ServerRow key={server.id} server={server} />)
         )}
       </section>
-      <section className="board" aria-labelledby="compare-heading">
-        <div className="board-head">
+      <section className="rb-board" aria-labelledby="compare-heading">
+        <div className="rb-board-head">
           <h2 id="compare-heading">เทียบตาราง master / replica</h2>
           <span className="muted small">ชี้ที่ช่องเพื่อดูจำนวนแถวสองฝั่ง</span>
           {admin && (
-            <Link className="small board-link" href="/settings/table-compare">
+            <Link className="small rb-board-link" href="/settings/table-compare">
               ตั้งค่าการเทียบ
             </Link>
           )}
         </div>
         {comparisons.length === 0 ? (
-          <p className="muted board-empty">
+          <p className="muted rb-board-empty">
             ยังไม่ได้ตั้งค่าการเทียบตาราง{" "}
             {admin ? <Link href="/settings/table-compare">เลือกฐานข้อมูลและตารางได้ที่ ตั้งค่าระบบ › เทียบตาราง</Link> : "ให้ผู้ดูแลระบบตั้งค่าที่ ตั้งค่าระบบ › เทียบตาราง"}
           </p>
         ) : (
           <Matrix comparisons={comparisons} />
         )}
-        <p className="muted small board-empty">
+        <p className="muted small rb-board-empty">
           จำนวนแถวสองฝั่งนับเกือบพร้อมกัน replica ที่ตามหลังไม่กี่แถวจึงเป็นเรื่องปกติเมื่อมี lag ถ้า replica มีแถวมากกว่าหรือคีย์ล่าสุดใหม่กว่า master ถือว่าไม่ตรงกัน
         </p>
       </section>
