@@ -2,7 +2,7 @@ import Link from "next/link";
 import { ModuleHeader } from "@/components/ModuleHeader";
 import { can } from "@/lib/auth/authorize";
 import { loadServerStatuses, loadTableComparisons, type ServerStatus, type TableComparison } from "@/lib/replica/server-status";
-import type { TableState } from "@/lib/replica/table-compare";
+import { describeCompareError, type TableState } from "@/lib/replica/table-compare";
 import { MAX_HEALTHY_LAG_SECONDS, type ReplicaViewState } from "@/lib/replica/status";
 import { evaluatePairs, type DatabaseState, type PairState, type PairView, type StoredReport } from "@/lib/db-replica/report";
 import { formatBangkok } from "@/lib/format";
@@ -52,7 +52,7 @@ function Comparison({ comparison }: { comparison: TableComparison }) {
           <tbody>
             {tables.map((t) => {
               const state = TABLE[t.state];
-              const error = t.result?.master.error ?? t.result?.replica.error;
+              const error = t.result ? describeCompareError(t.result) : null;
               return (
                 <tr key={t.table}>
                   <td>{t.table}</td>
@@ -60,7 +60,9 @@ function Comparison({ comparison }: { comparison: TableComparison }) {
                   <td>{n(t.result?.replica.rows)}</td>
                   <td>{t.difference === null ? "-" : t.difference > 0 ? `+${n(t.difference)}` : n(t.difference)}</td>
                   <td>
-                    {t.result?.master.maxKey === null && t.result?.replica.maxKey === null
+                    {t.state === "error"
+                      ? "-"
+                      : t.result?.master.maxKey === null && t.result?.replica.maxKey === null
                       ? "ไม่มีคีย์ auto-increment"
                       : `${n(t.result?.master.maxKey)} / ${n(t.result?.replica.maxKey)}`}
                   </td>

@@ -348,6 +348,25 @@ function safeMessage(error: unknown): string {
  * Runs one pair: for each table, reads the master's auto-increment key (if any), then counts on
  * both sides at the same time so the two numbers are as close in time as possible.
  */
+const EXPLAINED: { test: RegExp; text: string }[] = [
+  { test: /\b1142\b|command denied/i, text: "บัญชีไม่มีสิทธิ์ SELECT ตารางนี้ ต้อง GRANT เพิ่มบนเครื่องนี้" },
+  { test: /\b1045\b|Authentication failed|Access denied for user/i, text: "เข้าระบบไม่ได้ ตรวจชื่อบัญชี รหัสผ่าน ที่อยู่และพอร์ต และ IP ที่ผูกกับบัญชี" },
+  { test: /\b1146\b|doesn't exist/i, text: "ไม่พบตารางนี้" },
+  { test: /\b1969\b|max_statement_time|interrupted/i, text: "นับนานเกิน 60 วินาที ระบบหยุดเองเพื่อไม่ให้เครื่องทำงานหนัก" },
+  { test: /Can't reach database server|ECONNREFUSED|ETIMEDOUT|EHOSTUNREACH|P1001|timed out/i, text: "เชื่อมต่อเครื่องไม่ได้ ตรวจที่อยู่ พอร์ต tunnel และ firewall" },
+];
+
+const explain = (error: string) => EXPLAINED.find((e) => e.test.test(error))?.text ?? error;
+
+/** One readable line per failed side, e.g. "Replica: บัญชีไม่มีสิทธิ์ SELECT ...", or null when neither failed. */
+export function describeCompareError(result: TableResult): string | null {
+  const parts = [
+    result.master.error ? `Master: ${explain(result.master.error)}` : null,
+    result.replica.error ? `Replica: ${explain(result.replica.error)}` : null,
+  ].filter(Boolean);
+  return parts.length ? parts.join(" · ") : null;
+}
+
 export async function runComparison(
   job: TableCompareJob,
   open: (url: string) => Promise<SqlSession>,

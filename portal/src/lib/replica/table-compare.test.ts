@@ -6,6 +6,7 @@ import { createSecretBox } from "../settings/secrets";
 import {
   countSql,
   createTableCompareSettings,
+  describeCompareError,
   evaluateTable,
   InMemoryTableCompareStore,
   isDue,
@@ -203,5 +204,41 @@ describe("runComparison", () => {
     expect(results[0]!.result.master.rows).toBe(1);
     expect(results[0]!.result.replica.error).toBeTruthy();
     expect(JSON.stringify(results)).not.toContain("hunter2");
+  });
+});
+
+describe("describeCompareError", () => {
+  const side = (error: string | null) => ({ rows: error ? null : 1, maxKey: null, error });
+  const result = (master: string | null, replica: string | null) => ({ master: side(master), replica: side(replica), checkedAt: new Date(0) });
+
+  it("names the side and explains a missing table grant", () => {
+    const text = describeCompareError(result(null, "Invalid `prisma.$queryRawUnsafe()` invocation: Raw query failed. Code: `1142`. Message: `SELECT command denied`"));
+    expect(text).toMatch(/^Replica: /);
+    expect(text).toContain("ไม่มีสิทธิ์ SELECT");
+  });
+
+  it("explains a rejected login and points at account, password and port", () => {
+    const text = describeCompareError(result(null, "Authentication failed against database server, the provided database credentials for `portal-compare` are not valid."));
+    expect(text).toContain("Replica: ");
+    expect(text).toContain("รหัสผ่าน");
+    expect(text).toContain("พอร์ต");
+  });
+
+  it("shows both sides when both failed", () => {
+    const text = describeCompareError(result("Can't reach database server at `x`", "Code: `1146`. Table doesn't exist"));
+    expect(text).toContain("Master: เชื่อมต่อเครื่องไม่ได้");
+    expect(text).toContain("Replica: ไม่พบตารางนี้");
+  });
+
+  it("explains the 60 second cap", () => {
+    expect(describeCompareError(result("Code: `1969`. Query execution was interrupted (max_statement_time exceeded)", null))).toContain("60 วินาที");
+  });
+
+  it("keeps an unknown error as the short sanitized text", () => {
+    expect(describeCompareError(result("something odd", null))).toBe("Master: something odd");
+  });
+
+  it("returns null when neither side failed", () => {
+    expect(describeCompareError(result(null, null))).toBeNull();
   });
 });
