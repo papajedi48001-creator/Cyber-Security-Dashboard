@@ -192,6 +192,18 @@ _Avoid_: ฐานข้อมูล HOSxP ร่วม, Wazuh Indexer
 การใช้ Local Account พร้อม MFA สำหรับ Security Administrator และ Security Operator ในระยะแรก แล้วเปลี่ยนการยืนยันตัวตนของ Portal ไปใช้ AD/LDAP เมื่อระบบเสถียร
 _Avoid_: Local Account ถาวร, บัญชีร่วม, การเปิดใช้โดยไม่มี MFA
 
+**Membership Portal**:
+ระบบสมาชิกเครือข่ายของโรงพยาบาล (`radius-server`) ที่ให้บุคลากร login ด้วย Provider ID ของ สธ. และเป็น OpenID Provider ให้ระบบอื่นของโรงพยาบาล ไม่ใช่ Security Operations Portal
+_Avoid_: Portal (เมื่อหมายถึงระบบนี้), Health ID โดยตรง
+
+**Provider ID Sign-in**:
+การเข้า Security Operations Portal ด้วย Provider ID ผ่าน Membership Portal แล้วยืนยัน TOTP ของ Portal ต่อ ใช้ได้เฉพาะผู้ใช้ที่มี Linked Provider ID โดย Local Account ยังเป็นทางสำรอง (ADR 0012)
+_Avoid_: SSO ที่สร้างบัญชีอัตโนมัติ, login ไม่ต้องใช้ MFA
+
+**Linked Provider ID**:
+การผูกตัวตนจาก Membership Portal (issuer และรหัสสมาชิก) กับ User ของ Portal หนึ่งคน ผู้ใช้ผูกเองหลัง login ด้วย Local Account และ MFA ส่วน Security Administrator ยกเลิกได้ บทบาทยังมาจาก Portal เท่านั้น
+_Avoid_: เลขบัตรประชาชน, hash_cid, การให้สิทธิ์จาก Provider ID
+
 **Wazuh Service Account**:
 บัญชีเฉพาะของ Portal ที่มีสิทธิ์อ่าน alert index ใน Wazuh Indexer เท่านั้น หมุนเวียน credential ได้ และบันทึกการใช้งานได้
 _Avoid_: บัญชีส่วนบุคคล, บัญชี admin ของ Wazuh
