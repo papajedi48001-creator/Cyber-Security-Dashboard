@@ -52,13 +52,15 @@ export default async function AccountPage({ searchParams }: { searchParams: Prom
           <p className="muted">ยังไม่ได้ผูก Provider ID</p>
         )}
         {enabled ? (
-          <form action="/login/provider-id/start" method="post">
-            <input type="hidden" name="csrf" value={session.csrfToken} />
+          <>
             <p className="muted">
               ระบบจะพาไปยืนยันตัวตนที่ portal ของโรงพยาบาล แล้วกลับมาผูกกับบัญชีนี้ บทบาทยังเป็นของบัญชีนี้เหมือนเดิม และยังต้องกรอกรหัส MFA ทุกครั้ง
             </p>
-            <button type="submit">{link ? "ผูก Provider ID ใหม่" : "ผูก Provider ID"}</button>
-          </form>
+            {/* A plain link: the CSP form-action 'self' would block a form that redirects to the portal. */}
+            <a className="button" href="/login/provider-id/start?purpose=link">
+              {link ? "ผูก Provider ID ใหม่" : "ผูก Provider ID"}
+            </a>
+          </>
         ) : (
           <p className="muted">ยังไม่ได้เปิดใช้การเข้าสู่ระบบด้วย Provider ID ติดต่อ Security Administrator</p>
         )}

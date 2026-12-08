@@ -8,7 +8,7 @@ import { getServices, newCorrelationId } from "@/lib/server/context";
 export const dynamic = "force-dynamic";
 
 export async function GET(request: NextRequest) {
-  const { providerId, config } = getServices();
+  const { providerId } = getServices();
   const params = request.nextUrl.searchParams;
   const result = await providerId.callback(
     { code: params.get("code"), state: params.get("state"), error: params.get("error") },
@@ -21,7 +21,8 @@ export async function GET(request: NextRequest) {
       : result.ok
         ? "/login/mfa"
         : `/login?provider_id=${result.reason}`;
-  const response = NextResponse.redirect(new URL(target, config.portalBaseUrl), 303);
+  // A relative Location keeps the browser on the host it used, behind the reverse proxy too.
+  const response = new NextResponse(null, { status: 303, headers: { location: target } });
   // A __Host- cookie is only replaced by a Set-Cookie that is also Secure with Path=/.
   response.cookies.delete({ name: TRANSACTION_COOKIE, path: "/", secure: true });
   if (result.purpose === "login" && result.ok)

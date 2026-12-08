@@ -134,7 +134,15 @@ export function createProviderIdSettings(deps: {
     async active(): Promise<ActiveProviderId | null> {
       const r = await store.get();
       if (!r?.enabled || !r.issuer || !r.clientId || !r.clientSecretEnc) return null;
-      return { issuer: r.issuer, clientId: r.clientId, clientSecret: decryptSecret(r.clientSecretEnc, key), redirectUri, caCertPem: r.caCertPem };
+      let clientSecret: string;
+      try {
+        clientSecret = decryptSecret(r.clientSecretEnc, key);
+      } catch {
+        // TOTP_ENCRYPTION_KEY changed: Provider ID stays off (the button hides) until a new secret is set.
+        console.warn("Provider ID client secret cannot be decrypted; Provider ID Login is off until it is set again");
+        return null;
+      }
+      return { issuer: r.issuer, clientId: r.clientId, clientSecret, redirectUri, caCertPem: r.caCertPem };
     },
 
     async save(actor: Actor, input: ProviderIdSettingsInput, correlationId: string): Promise<void> {

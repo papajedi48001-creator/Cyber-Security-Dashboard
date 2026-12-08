@@ -73,7 +73,7 @@ export function ProviderIdForm({ csrf, values }: { csrf: string; values: Provide
         {generated.newSecret && (
           <div className="card state-warn" role="status">
             <p>
-              secret ใหม่ถูกบันทึกแล้ว คัดลอกไปวางที่ portal ตอนนี้ <strong>แสดงครั้งเดียว</strong> ห้ามส่งผ่านแชทหรืออีเมล
+              secret ใหม่ถูกบันทึกแล้ว และ secret เดิมใช้ไม่ได้ทันที คัดลอกไปวางที่ portal ตอนนี้ <strong>แสดงครั้งเดียว</strong> ห้ามส่งผ่านแชทหรืออีเมล
             </p>
             <p>
               <code style={{ wordBreak: "break-all" }}>{generated.newSecret}</code>

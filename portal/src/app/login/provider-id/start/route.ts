@@ -6,9 +6,12 @@ import { getServices } from "@/lib/server/context";
 
 export const dynamic = "force-dynamic";
 
-function respond(result: StartResult, base: string, back: string): NextResponse {
+/** A relative Location keeps the browser on the host it used, behind the reverse proxy too. */
+const localRedirect = (target: string) => new NextResponse(null, { status: 303, headers: { location: target } });
+
+function respond(result: StartResult, back: string): NextResponse {
   if (result.status === "disabled") return new NextResponse("Not Found", { status: 404 });
-  if (result.status !== "redirect") return NextResponse.redirect(new URL(`${back}?provider_id=${result.status}`, base), 303);
+  if (result.status !== "redirect") return localRedirect(`${back}?provider_id=${result.status}`);
   const response = NextResponse.redirect(result.url, 303);
   // Lax: the Membership Portal sends the browser back cross-site, where a Strict cookie is not sent.
   response.cookies.set(TRANSACTION_COOKIE, result.cookie, {
@@ -21,17 +24,17 @@ function respond(result: StartResult, base: string, back: string): NextResponse 
   return response;
 }
 
-/** Provider ID Login (ADR 0012). */
-export async function GET() {
-  const { providerId, config } = getServices();
-  return respond(await providerId.start("login"), config.portalBaseUrl, "/login");
-}
-
-/** Provider ID Link for the signed-in user; a form post with the session's CSRF token. */
-export async function POST(request: NextRequest) {
-  const { auth, providerId, config } = getServices();
+/**
+ * Provider ID Login (ADR 0012), or with ?purpose=link a Provider ID Link for the signed-in user.
+ * A plain GET link, not a form post: CSP form-action 'self' blocks a form whose redirect leaves the
+ * Portal. Linking needs the Strict session cookie, which a cross-site page cannot make the browser send,
+ * and it can only ever link the person's own Membership Portal identity to their own session.
+ */
+export async function GET(request: NextRequest) {
+  const { auth, providerId } = getServices();
+  if (request.nextUrl.searchParams.get("purpose") !== "link")
+    return respond(await providerId.start("login"), "/login");
   const session = await auth.validateSession(request.cookies.get(SESSION_COOKIE)?.value);
-  const form = await request.formData();
-  if (!session || !auth.verifyCsrf(session, form.get("csrf")?.toString())) return new NextResponse("Forbidden", { status: 403 });
-  return respond(await providerId.start("link", session.id), config.portalBaseUrl, "/account");
+  if (!session) return localRedirect("/login");
+  return respond(await providerId.start("link", session.id), "/account");
 }

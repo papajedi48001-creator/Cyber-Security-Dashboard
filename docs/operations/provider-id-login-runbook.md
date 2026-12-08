@@ -1,0 +1,78 @@
+# Runbook: เข้าสู่ระบบ Portal ด้วย Provider ID (ผ่าน portal ของโรงพยาบาล)
+
+Security Operations Portal เข้าสู่ระบบด้วย Provider ID ผ่าน Membership Portal (`https://aut-waritch-hosp.moph.go.th`, repo `radius-server`) แบบเดียวกับ BackOffice และ CCTV Dashboard ([ADR 0012](../adr/0012-sign-in-with-provider-id-through-membership-portal.md)) หลังยืนยัน Provider ID ผู้ใช้ยังต้องกรอกรหัส MFA ของ Portal ทุกครั้ง และ login ด้วยชื่อผู้ใช้ รหัสผ่าน และ MFA ยังใช้ได้เสมอเป็นทางสำรอง
+
+ขั้นตอนข้อ 1 และ 2 เปลี่ยนการตั้งค่าเครื่องจริง ต้องได้รับอนุมัติจากโรงพยาบาลก่อน
+
+## 1. เครือข่าย
+
+- เครื่อง Portal Application Server ต้อง resolve `aut-waritch-hosp.moph.go.th` และเรียก https ไปได้ ตรวจจากเครื่อง Portal:
+
+  ```sh
+  curl -s https://aut-waritch-hosp.moph.go.th/.well-known/openid-configuration
+  ```
+
+  ต้องได้ JSON ที่มี `ES256` ถ้าได้ 403 ให้แอดมิน portal เพิ่ม IP ของเครื่อง Portal ใน `/etc/nginx/hospital-portal-allow.conf` (บรรทัด `allow <IP>;` ก่อน `deny all;`) แล้วรันบนเครื่อง portal:
+
+  ```sh
+  sudo nginx -t && sudo systemctl reload nginx
+  ```
+
+- เครื่องที่ทีม IT ใช้เปิด Portal ต้องเปิดหน้า portal ได้ด้วย (อยู่ใน allow list เดียวกัน)
+- ถ้า portal ใช้ certificate ภายใน ให้คัดลอกใบรับรอง CA (PEM) ไปวางในหน้าตั้งค่าข้อ 2
+
+## 2. ตั้งค่าใน Portal
+
+1. Security Administrator เปิด **ดูแลระบบ → เข้าสู่ระบบด้วย Provider ID** (`/admin/provider-id`)
+2. ใส่ **ที่อยู่ portal** `https://aut-waritch-hosp.moph.go.th` และ **Client ID** เช่น `security-portal`
+3. กด **ทดสอบติดต่อ portal** ต้องขึ้น "ติดต่อ portal ได้"
+4. กด **สร้าง secret ใหม่** แล้วคัดลอก secret ที่แสดง (แสดงครั้งเดียว ห้ามส่งผ่านแชทหรืออีเมล) หรือวาง secret ที่สร้างไว้แล้ว
+5. ยังไม่ต้องติ๊ก **เปิดใช้** จนกว่าจะลงทะเบียนข้อ 3 เสร็จ แล้วกด **บันทึก**
+
+Callback URL บนหน้านี้มาจาก `PORTAL_BASE_URL` (เช่น `https://<ชื่อ Portal>/login/provider-id/callback`) ใช้ค่านี้ตรงตัวในข้อ 3
+
+## 3. ลงทะเบียน Portal ที่ portal ของโรงพยาบาล
+
+แอดมินของ portal เปิด `/admin/settings` แท็บ **ระบบที่เชื่อม** แล้วใส่
+
+| ช่อง | ค่า |
+|---|---|
+| ชื่อระบบ | Security Operations Portal |
+| Client ID | ค่าเดียวกับข้อ 2 |
+| Callback URL | ค่าจากหน้าตั้งค่าข้อ 2 |
+| Client secret | secret เดียวกับข้อ 2 |
+
+หรือใช้คำสั่งบนเครื่อง portal (คำสั่งจะถาม secret แบบไม่แสดงบนจอ) แทน `<Callback URL>` ด้วยค่าจากข้อ 2:
+
+```sh
+sudo /usr/local/sbin/hospital-backoffice-sso-config add-app --name security-portal --client-id security-portal --redirect-uri '<Callback URL>'
+```
+
+จากนั้นกลับไปหน้าตั้งค่าใน Portal ติ๊ก **เปิดใช้** แล้วกด **บันทึก** ต้องขึ้น "พร้อมใช้งาน" และหน้า login จะมีปุ่ม **เข้าสู่ระบบด้วย Provider ID**
+
+## 4. ผูกบัญชี
+
+- ผู้ใช้ login ด้วยชื่อผู้ใช้ รหัสผ่าน และ MFA ตามเดิม แล้วเปิด **บัญชีของฉัน** กด **ผูก Provider ID** ระบบพาไปยืนยันที่ portal แล้วกลับมาขึ้น "ผูก Provider ID กับบัญชีนี้แล้ว"
+- ผู้ใช้ต้องมีสถานะ **อนุมัติ** ใน portal ก่อน
+- Provider ID หนึ่งคนผูกได้กับผู้ใช้ Portal คนเดียว บทบาทยังมาจาก Portal
+- Security Administrator ดูสถานะและ **ยกเลิกการผูก** ได้ที่หน้า **ผู้ใช้**
+
+## 5. ใช้งานและแก้ปัญหา
+
+| อาการ | สาเหตุและวิธีแก้ |
+|---|---|
+| "Provider ID ใช้งานไม่ได้ชั่วคราว" | Portal ติดต่อ portal ไม่ได้ ใช้ชื่อผู้ใช้และรหัสผ่านแทน แล้วตรวจข้อ 1 และกดทดสอบในหน้าตั้งค่า |
+| portal ขึ้น "คำขอเข้าสู่ระบบไม่ถูกต้อง" | Client ID หรือ Callback URL ที่ลงทะเบียนไม่ตรงกับหน้าตั้งค่า |
+| "Provider ID ไม่ยืนยันตัวตน" | secret ไม่ตรงกันสองฝั่ง (สร้างใหม่แล้วลงทะเบียนใหม่) หรือผู้ใช้ไม่มีสถานะอนุมัติใน portal |
+| "ยังไม่ได้ผูกกับบัญชี Portal" | ผู้ใช้ยังไม่ผูก ทำข้อ 4 |
+| รหัส MFA ผิดหรือหมดเวลา | ต้องกรอกภายใน 5 นาที ผิดต้องเริ่มใหม่ และนับรวมกับการล็อกบัญชี 5 ครั้ง |
+
+ทุกการผูก ยกเลิก เปลี่ยนการตั้งค่า login สำเร็จและไม่สำเร็จ บันทึกใน audit log โดยไม่บันทึก secret, code หรือ token
+
+## ปิดทันที
+
+ในหน้าตั้งค่า เอาติ๊ก **เปิดใช้** ออกแล้วกด **บันทึก** ปุ่มบนหน้า login หายทันที การ login ด้วยชื่อผู้ใช้และรหัสผ่านใช้ได้ตามเดิม ถ้าต้องการตัดฝั่ง portal ด้วย ให้ลบระบบนี้ในแท็บ **ระบบที่เชื่อม** หรือรันบนเครื่อง portal:
+
+```sh
+sudo /usr/local/sbin/hospital-backoffice-sso-config remove-app --name security-portal
+```

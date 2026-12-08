@@ -241,7 +241,9 @@ input, select, textarea {
 input[type="checkbox"] { width: 18px; height: 18px; accent-color: var(--teal); }
 textarea { min-height: 4.5em; resize: vertical; }
 input:focus-visible, select:focus-visible, textarea:focus-visible { outline: 3px solid var(--yellow); outline-offset: 0; border-color: var(--ink); }
-button {
+button, a.button {
+  display: inline-block;
+  text-decoration: none;
   font: inherit;
   font-weight: 600;
   padding: 7px 16px;
@@ -252,7 +254,7 @@ button {
   cursor: pointer;
   justify-self: start;
 }
-button:hover { background: var(--teal-deep); border-color: var(--teal-deep); }
+button:hover, a.button:hover { background: var(--teal-deep); border-color: var(--teal-deep); }
 button:disabled { opacity: 0.6; cursor: progress; }
 button.secondary { background: var(--paper); color: var(--ink); border-color: var(--rule-strong); }
 button.secondary:hover { background: var(--teal-wash); }

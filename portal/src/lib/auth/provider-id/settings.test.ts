@@ -73,6 +73,13 @@ describe("Provider ID settings", () => {
     expect((await settings.active())?.clientSecret).toBe(secret);
   });
 
+  it("is not active when the stored secret cannot be decrypted (key changed)", async () => {
+    const { store, settings } = setup();
+    await settings.save(admin, GOOD, "c1");
+    const other = createProviderIdSettings({ store, audit: createAuditLog(new InMemoryAuditStore()), key: Buffer.alloc(32, 6), redirectUri: REDIRECT });
+    expect(await other.active()).toBeNull();
+  });
+
   it("is not active while disabled", async () => {
     const { settings } = setup();
     await settings.save(admin, { ...GOOD, enabled: false }, "c1");
