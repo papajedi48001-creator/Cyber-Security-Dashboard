@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { ModuleHeader } from "@/components/ModuleHeader";
 import { can } from "@/lib/auth/authorize";
-import { loadServerStatuses, loadTableComparisons, type ServerStatus, type TableComparison } from "@/lib/replica/server-status";
+import { loadGdccStatuses, loadServerStatuses, loadTableComparisons, type ServerStatus, type TableComparison } from "@/lib/replica/server-status";
 import { describeCompareError, type TableState } from "@/lib/replica/table-compare";
 import { MAX_HEALTHY_LAG_SECONDS, type ReplicaViewState } from "@/lib/replica/status";
 import { evaluatePairs, type DatabaseState, type PairState, type PairView, type StoredReport } from "@/lib/db-replica/report";
@@ -94,7 +94,7 @@ function ServerCard({ server }: { server: ServerStatus }) {
       <dl className="kv">
         <dt>เครื่อง</dt>
         <dd>
-          {server.host}:{server.port} · connection {server.connection || "(ค่าเริ่มต้น)"}
+          {server.location ?? `${server.host}:${server.port}`} · connection {server.connection || "(ค่าเริ่มต้น)"}
         </dd>
         <dt>ตรวจล่าสุด</dt>
         <dd>{formatBangkok(check?.checkedAt ?? null)}</dd>
@@ -291,7 +291,8 @@ export default async function ReplicaPage() {
   const { replicaReports, config } = getServices();
   const now = new Date();
   const pairs = evaluatePairs(await replicaReports.all(), now);
-  const servers = await loadServerStatuses(now);
+  const added = await loadServerStatuses(now);
+  const servers = [...(await loadGdccStatuses(now)), ...added];
   const comparisons = await loadTableComparisons(now);
   const admin = can(session.user, "config.manage");
   return (
@@ -315,7 +316,7 @@ export default async function ReplicaPage() {
         )}
         {admin && servers.length > 0 && (
           <p className="muted small">
-            <Link href="/settings/replicas">จัดการเครื่อง replica</Link>
+            <Link href="/settings/replicas">{added.length > 0 ? "จัดการเครื่อง replica" : "เพิ่มเครื่อง replica"}</Link>
           </p>
         )}
       </section>

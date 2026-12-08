@@ -14,6 +14,8 @@ export interface ServerStatus {
   host: string;
   port: number;
   connection: string;
+  /** Shown instead of host:port, e.g. for the GDCC replica that the Portal reaches through a tunnel. */
+  location?: string;
   view: { state: ReplicaViewState; check: ReplicaCheck | null; reason: string };
 }
 
@@ -32,6 +34,23 @@ export async function loadServerStatuses(now: Date): Promise<ServerStatus[]> {
   );
 }
 
+/**
+ * The GDCC replica connections checked from the env-configured monitor (ADR 0009, ADR 0010),
+ * shaped like a settings server so the MariaDB Replica page shows them first. Unset shows "not configured".
+ */
+export async function loadGdccStatuses(now: Date): Promise<ServerStatus[]> {
+  return Promise.all(
+    getServices().replicas.map(async (target) => ({
+      id: target.source,
+      name: `GDCC Replica · ${target.subject}`,
+      host: "",
+      port: 0,
+      connection: target.connection,
+      location: "GDCC (ผ่าน tunnel)",
+      view: replicaView(target.configured ? await target.store.latest() : null, target.configured, now),
+    })),
+  );
+}
 
 export interface TableComparison {
   pair: TableComparePairView;
