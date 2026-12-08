@@ -78,7 +78,7 @@ export default async function ReplicaServersPage() {
         <p className="muted small">
           สร้างบัญชี monitor บนเครื่อง replica ก่อน (รันเป็น root บนเครื่องนั้น แทน IP ด้วย IP ที่เครื่อง replica เห็นว่า Portal เชื่อมต่อมา):
         </p>
-        <pre className="small">{`mariadb -e "CREATE USER 'portal-monitor'@'<IP ของ Portal>' IDENTIFIED BY '<รหัสผ่าน>'; GRANT SLAVE MONITOR ON *.* TO 'portal-monitor'@'<IP ของ Portal>';"`}</pre>
+        <pre className="small wrap">{`mariadb -e "CREATE USER 'portal-monitor'@'<IP ของ Portal>' IDENTIFIED BY '<รหัสผ่าน>'; GRANT SLAVE MONITOR ON *.* TO 'portal-monitor'@'<IP ของ Portal>';"`}</pre>
         <AddServerForm csrf={session.csrfToken} disabled={!replicaServers.encryptionReady} />
       </div>
       <p className="muted small">หน้านี้ไม่มีปุ่มเริ่ม หยุด หรือสลับ replication บนเครื่องปลายทาง "หยุดตรวจ" แค่ให้ Portal เลิกเชื่อมต่อไปอ่านสถานะ</p>

@@ -32,12 +32,12 @@ function Side({ prefix, label, values, editing }: { prefix: "master" | "replica"
   return (
     <fieldset style={{ border: "1px solid var(--line, #ddd)", borderRadius: 8, padding: 10, margin: 0, display: "grid", gap: 8 }}>
       <legend>{label}</legend>
-      <div className="row" style={{ gap: 10, alignItems: "end" }}>
-        <label style={{ flex: 3 }}>
+      <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 3fr) minmax(0, 1fr)", gap: 10, alignItems: "end" }}>
+        <label>
           ที่อยู่เครื่อง
           <input name={`${prefix}Host`} required defaultValue={values?.[`${prefix}Host`] ?? ""} autoComplete="off" />
         </label>
-        <label style={{ flex: 1 }}>
+        <label>
           พอร์ต
           <input name={`${prefix}Port`} inputMode="numeric" defaultValue={values?.[`${prefix}Port`] ?? 3306} autoComplete="off" />
         </label>
@@ -67,7 +67,7 @@ function Fields({ values, editing }: { values?: PairValues; editing: boolean }) 
         ชื่อคู่เทียบ
         <input name="name" required maxLength={64} defaultValue={values?.name ?? ""} placeholder="เช่น HOSxP .254 / .252" autoComplete="off" />
       </label>
-      <div className="pair-grid">
+      <div className="side-grid">
         <Side prefix="master" label="Master" values={values} editing={editing} />
         <Side prefix="replica" label="Replica" values={values} editing={editing} />
       </div>

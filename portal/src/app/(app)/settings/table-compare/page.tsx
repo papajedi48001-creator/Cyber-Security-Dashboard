@@ -72,7 +72,7 @@ export default async function TableComparePage() {
       <div className="card" style={{ display: "grid", gap: 12 }}>
         <h2 style={{ margin: 0 }}>เพิ่มคู่เทียบ</h2>
         <p className="muted small">สร้างบัญชีบนทั้ง master และ replica ก่อน (รันเป็น root บนแต่ละเครื่อง ทำ GRANT ซ้ำทีละตาราง):</p>
-        <pre className="small">{`mariadb -e "CREATE USER 'portal-compare'@'<IP ของ Portal>' IDENTIFIED BY '<รหัสผ่าน>'; GRANT SELECT ON \\\`hos\\\`.\\\`ovst\\\` TO 'portal-compare'@'<IP ของ Portal>';"`}</pre>
+        <pre className="small wrap">{`mariadb -e "CREATE USER 'portal-compare'@'<IP ของ Portal>' IDENTIFIED BY '<รหัสผ่าน>'; GRANT SELECT ON \\\`hos\\\`.\\\`ovst\\\` TO 'portal-compare'@'<IP ของ Portal>';"`}</pre>
         <AddPairForm csrf={session.csrfToken} disabled={!tableCompare.encryptionReady} />
       </div>
     </>
