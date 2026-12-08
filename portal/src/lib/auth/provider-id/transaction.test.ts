@@ -21,7 +21,7 @@ describe("Provider ID transaction cookie", () => {
   it("refuses a tampered, foreign or expired cookie", () => {
     const sealed = sealTransaction(TX, SECRET, NOW);
     const bytes = Buffer.from(sealed, "base64url");
-    bytes[bytes.length - 1] ^= 1;
+    bytes[bytes.length - 1]! ^= 1;
     expect(openTransaction(bytes.toString("base64url"), SECRET, NOW)).toBeNull();
     expect(openTransaction(sealed, "t".repeat(48), NOW)).toBeNull();
     expect(openTransaction(sealed, SECRET, new Date(NOW.getTime() + 11 * 60_000))).toBeNull();

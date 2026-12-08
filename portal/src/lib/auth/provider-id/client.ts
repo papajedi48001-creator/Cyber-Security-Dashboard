@@ -2,7 +2,9 @@
 // The Membership Portal offers authorization code + PKCE S256, client_secret_basic at the
 // token endpoint and ES256 ID tokens (radius-server ADR 0010, 0018). Token contents are never logged.
 import { createHash, createPublicKey, randomBytes, verify, type JsonWebKey } from "node:crypto";
-import type { ProviderIdSettings } from "../../config";
+import { request as httpsRequest } from "node:https";
+import { rootCertificates } from "node:tls";
+import type { ActiveProviderId } from "./settings";
 
 /** The issuer could not be reached or answered with a server error; the Local Account still works. */
 export class ProviderUnavailableError extends Error {
@@ -28,6 +30,41 @@ export interface ProviderIdentityClaims {
 export interface ProviderIdClient {
   authorizationUrl(input: { state: string; nonce: string; verifier: string }): Promise<string>;
   exchange(input: { code: string; verifier: string; nonce: string }): Promise<ProviderIdentityClaims>;
+  /** For the settings page: reads discovery and the signing keys. Throws ProviderUnavailableError. */
+  check(): Promise<{ keys: number }>;
+}
+
+type Fetcher = (url: string, init?: RequestInit) => Promise<Response>;
+
+const MAX_RESPONSE_BYTES = 256 * 1024;
+
+/** A small https-only fetch that can trust the Membership Portal's internal CA besides the public roots. */
+export function httpsFetch(caCertPem: string | null): Fetcher {
+  const ca = caCertPem ? [...rootCertificates, caCertPem] : undefined;
+  return (url, init = {}) =>
+    new Promise((resolve, reject) => {
+      const target = new URL(url);
+      if (target.protocol !== "https:") return reject(new Error("https only"));
+      const headers = Object.fromEntries(new Headers(init.headers).entries());
+      const body = typeof init.body === "string" ? init.body : undefined;
+      if (body) headers["content-length"] = String(Buffer.byteLength(body));
+      const req = httpsRequest(target, { method: init.method ?? "GET", headers, ca, timeout: TIMEOUT_MS }, (res) => {
+        const chunks: Buffer[] = [];
+        let size = 0;
+        res.on("data", (chunk: Buffer) => {
+          size += chunk.length;
+          if (size > MAX_RESPONSE_BYTES) req.destroy(new Error("response too large"));
+          else chunks.push(chunk);
+        });
+        res.on("end", () => resolve(new Response(Buffer.concat(chunks), { status: res.statusCode ?? 502 })));
+        res.on("error", reject);
+      });
+      req.on("timeout", () => req.destroy(new Error("timeout")));
+      req.on("error", reject);
+      init.signal?.addEventListener("abort", () => req.destroy(new Error("aborted")));
+      if (body) req.write(body);
+      req.end();
+    });
 }
 
 interface Discovery {
@@ -51,17 +88,17 @@ function decodeJson(segment: string): Record<string, unknown> {
 }
 
 export function createProviderIdClient(
-  settings: ProviderIdSettings,
-  deps: { fetch?: typeof fetch; clock?: () => Date } = {},
+  settings: Omit<ActiveProviderId, "caCertPem"> & { caCertPem?: string | null },
+  deps: { fetch?: Fetcher | typeof fetch; clock?: () => Date } = {},
 ): ProviderIdClient {
-  const fetcher = deps.fetch ?? fetch;
+  const fetcher: Fetcher = deps.fetch ?? httpsFetch(settings.caCertPem ?? null);
   const clock = deps.clock ?? (() => new Date());
   let discovery: { value: Discovery; at: number } | undefined;
   let keys: Map<string, JsonWebKey> | undefined;
 
   async function request(url: string, init?: RequestInit): Promise<Response> {
     try {
-      return await fetcher(url, { ...init, signal: AbortSignal.timeout(TIMEOUT_MS), cache: "no-store" });
+      return await fetcher(url, { ...init, signal: AbortSignal.timeout(TIMEOUT_MS) });
     } catch {
       throw new ProviderUnavailableError("unreachable");
     }
@@ -108,13 +145,13 @@ export function createProviderIdClient(
   }
 
   async function verifyIdToken(token: string, nonce: string): Promise<ProviderIdentityClaims> {
-    const parts = token.split(".");
-    if (parts.length !== 3) throw new ProviderRejectedError("malformed id_token");
+    const [head, body, signature, ...rest] = token.split(".");
+    if (head === undefined || body === undefined || signature === undefined || rest.length) throw new ProviderRejectedError("malformed id_token");
     let header: Record<string, unknown>;
     let claims: Record<string, unknown>;
     try {
-      header = decodeJson(parts[0]);
-      claims = decodeJson(parts[1]);
+      header = decodeJson(head);
+      claims = decodeJson(body);
     } catch {
       throw new ProviderRejectedError("malformed id_token");
     }
@@ -125,9 +162,9 @@ export function createProviderIdClient(
     try {
       valid = verify(
         "sha256",
-        Buffer.from(`${parts[0]}.${parts[1]}`),
+        Buffer.from(`${head}.${body}`),
         { key: createPublicKey({ key: jwk, format: "jwk" }), dsaEncoding: "ieee-p1363" },
-        Buffer.from(parts[2], "base64url"),
+        Buffer.from(signature, "base64url"),
       );
     } catch {
       valid = false;
@@ -146,6 +183,13 @@ export function createProviderIdClient(
   }
 
   return {
+    async check() {
+      discovery = undefined;
+      const found = await loadKeys();
+      if (!found.size) throw new ProviderUnavailableError("no ES256 signing key");
+      return { keys: found.size };
+    },
+
     async authorizationUrl({ state, nonce, verifier }) {
       const url = new URL((await getDiscovery()).authorization_endpoint);
       url.search = new URLSearchParams({

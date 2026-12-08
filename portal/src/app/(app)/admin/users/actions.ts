@@ -57,3 +57,13 @@ export async function setActiveAction(form: FormData): Promise<void> {
   });
   revalidatePath("/admin/users");
 }
+
+export async function unlinkProviderIdAction(form: FormData): Promise<void> {
+  const session = await requireActionSession("user.manage", form);
+  await getServices().auth.unlinkExternalIdentity({
+    actor: session.user,
+    userId: form.get("userId")?.toString() ?? "",
+    correlationId: newCorrelationId(),
+  });
+  revalidatePath("/admin/users");
+}

@@ -2,7 +2,8 @@ import { can, ROLE_LABELS, type Permission } from "@/lib/auth/authorize";
 import type { ValidSession } from "@/lib/auth/service";
 import { NavLinks, type NavGroup } from "./NavLinks";
 
-const NAV: { label: string; items: { href: string; label: string; permission: Permission }[] }[] = [
+// A null permission is shown to every signed-in user.
+const NAV: { label: string; items: { href: string; label: string; permission: Permission | null }[] }[] = [
   {
     label: "เฝ้าระวัง",
     items: [
@@ -30,14 +31,19 @@ const NAV: { label: string; items: { href: string; label: string; permission: Pe
     items: [
       { href: "/assets", label: "Asset", permission: "asset.read" },
       { href: "/admin/users", label: "ผู้ใช้", permission: "user.manage" },
+      { href: "/admin/provider-id", label: "เข้าสู่ระบบด้วย Provider ID", permission: "config.manage" },
     ],
+  },
+  {
+    label: "บัญชี",
+    items: [{ href: "/account", label: "บัญชีของฉัน", permission: null }],
   },
 ];
 
 export function AppShell({ session, children }: { session: ValidSession; children: React.ReactNode }) {
   const groups: NavGroup[] = NAV.map((group) => ({
     label: group.label,
-    items: group.items.filter((item) => can(session.user, item.permission)).map(({ href, label }) => ({ href, label })),
+    items: group.items.filter((item) => item.permission === null || can(session.user, item.permission)).map(({ href, label }) => ({ href, label })),
   })).filter((group) => group.items.length > 0);
   return (
     <div className="shell">

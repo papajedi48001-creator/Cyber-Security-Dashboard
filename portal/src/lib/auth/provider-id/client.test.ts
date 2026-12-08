@@ -190,10 +190,22 @@ describe("Provider ID client", () => {
 
   it("refuses a discovery document for another issuer", async () => {
     const { fetcher } = fakeIssuer();
-    const wrong = createProviderIdClient({ ...SETTINGS, issuer: "https://members.hospital.example/other" }, { fetch: async (url, init) => {
+    const wrong = createProviderIdClient({ ...SETTINGS, issuer: "https://members.hospital.example/other" }, { fetch: async (url: string | URL | Request, init?: RequestInit) => {
       const response = await fetcher(String(url).replace("/other", ""), init);
       return response;
     }, clock: () => NOW });
     await expect(wrong.authorizationUrl({ state: "s", nonce: "n", verifier: "v".repeat(43) })).rejects.toBeInstanceOf(ProviderUnavailableError);
+  });
+});
+
+describe("connection check", () => {
+  it("reads discovery and counts the signing keys", async () => {
+    const { fetcher } = fakeIssuer();
+    expect(await client(fetcher).check()).toEqual({ keys: 1 });
+  });
+
+  it("reports an issuer without keys or unreachable as unavailable", async () => {
+    await expect(client(fakeIssuer({ jwks: () => [] }).fetcher).check()).rejects.toBeInstanceOf(ProviderUnavailableError);
+    await expect(client(fakeIssuer({ down: true }).fetcher).check()).rejects.toBeInstanceOf(ProviderUnavailableError);
   });
 });

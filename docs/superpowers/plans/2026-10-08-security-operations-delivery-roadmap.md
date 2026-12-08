@@ -12,3 +12,5 @@ This roadmap decomposes the approved design into independently reviewable implem
 
 Deferred capabilities are separate changes requiring separate approval: AD/LDAP identity, Duo API connector after entitlement confirmation, EDR Adapter, Backup File Management, and Wazuh scale-out/high availability.
 
+Provider ID Login ([ADR 0012](../../adr/0012-sign-in-with-provider-id-through-membership-portal.md)) is an approved addition to the Portal identity, planned in [Provider ID Sign-in](./2026-12-08-provider-id-sign-in.md). Turning it on waits for the client registration on the Membership Portal and the hospital's approval of the network path.
+

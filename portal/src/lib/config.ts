@@ -1,4 +1,3 @@
-import { readFileSync } from "node:fs";
 import { parseNetwork } from "./net";
 import type { EmailSettings } from "./notifications/channels";
 
@@ -30,18 +29,7 @@ export interface PortalConfig {
   replicaMonitorUrl?: string;
   /** Replication connection names on the GDCC replica: "" is the unnamed default; HOSxP is monitored only when set (ADR 0010). */
   replicaConnections: { portalConnection: string; hosxpConnection?: string };
-  /** Provider ID Sign-in through the Membership Portal's OpenID Provider (ADR 0012); off when unset. */
-  providerId?: ProviderIdSettings;
 }
-
-export interface ProviderIdSettings {
-  issuer: string;
-  clientId: string;
-  clientSecret: string;
-  redirectUri: string;
-}
-
-const MIN_CLIENT_SECRET_LENGTH = 32;
 
 /** Thrown at startup. Names the variables at fault and never includes their values. */
 export class ConfigError extends Error {
@@ -62,10 +50,7 @@ function isHttpsUrl(value: string): boolean {
   }
 }
 
-export function loadConfig(
-  env: Record<string, string | undefined> = process.env,
-  readSecretFile: (path: string) => string = (path) => readFileSync(path, "utf8"),
-): PortalConfig {
+export function loadConfig(env: Record<string, string | undefined> = process.env): PortalConfig {
   const variables: string[] = [];
   const problems: string[] = [];
   const fail = (name: string, problem: string) => {
@@ -170,35 +155,6 @@ export function loadConfig(
   const hosxpConnection = connectionName("HOSXP_REPLICA_CONNECTION") || undefined;
   if (hosxpConnection && !replicaMonitorUrl) fail("PORTAL_REPLICA_MONITOR_URL", "is required when HOSXP_REPLICA_CONNECTION is set");
 
-  let providerId: ProviderIdSettings | undefined;
-  const providerIssuer = env.PROVIDER_ID_SSO_ISSUER?.trim();
-  if (providerIssuer) {
-    if (!isHttpsUrl(providerIssuer)) fail("PROVIDER_ID_SSO_ISSUER", "must be an https:// URL");
-    const clientId = required("PROVIDER_ID_SSO_CLIENT_ID");
-    const secretPath = required("PROVIDER_ID_SSO_CLIENT_SECRET_FILE");
-    let clientSecret = "";
-    if (secretPath) {
-      if (!secretPath.startsWith("/")) fail("PROVIDER_ID_SSO_CLIENT_SECRET_FILE", "must be an absolute file path");
-      else {
-        try {
-          clientSecret = readSecretFile(secretPath).trim();
-        } catch {
-          fail("PROVIDER_ID_SSO_CLIENT_SECRET_FILE", "cannot be read");
-        }
-        if (clientSecret && clientSecret.length < MIN_CLIENT_SECRET_LENGTH)
-          fail("PROVIDER_ID_SSO_CLIENT_SECRET_FILE", `must hold a secret of at least ${MIN_CLIENT_SECRET_LENGTH} characters`);
-        else if (!clientSecret && !problems.some((p) => p.startsWith("PROVIDER_ID_SSO_CLIENT_SECRET_FILE")))
-          fail("PROVIDER_ID_SSO_CLIENT_SECRET_FILE", "is empty");
-      }
-    }
-    providerId = {
-      issuer: providerIssuer.replace(/\/$/, ""),
-      clientId,
-      clientSecret,
-      redirectUri: `${portalBaseUrl.replace(/\/$/, "")}/auth/provider-id/callback`,
-    };
-  }
-
   if (problems.length) throw new ConfigError(variables, problems);
 
   return {
@@ -222,6 +178,5 @@ export function loadConfig(
     gdccFiles: gdccStatusPath ? { statusPath: gdccStatusPath, ...(gdccRequestsOutbox ? { requestsOutbox: gdccRequestsOutbox } : {}) } : undefined,
     replicaMonitorUrl,
     replicaConnections: hosxpConnection ? { portalConnection, hosxpConnection } : { portalConnection },
-    ...(providerId ? { providerId } : {}),
   };
 }

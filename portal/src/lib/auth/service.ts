@@ -8,6 +8,9 @@ export const MAX_FAILED_LOGINS = 5;
 export const LOCKOUT_MS = 15 * 60_000;
 export const SESSION_IDLE_MS = 30 * 60_000;
 export const SESSION_ABSOLUTE_MS = 12 * 60 * 60_000;
+/** How long a Provider ID Login may wait for the Portal TOTP code (ADR 0012). */
+export const MFA_CHALLENGE_MS = 5 * 60_000;
+const EXTERNAL_SUBJECT = /^[A-Za-z0-9._-]{1,64}$/;
 
 export interface UserRecord {
   id: string;
@@ -40,6 +43,8 @@ export interface SessionRecord {
   createdAt: Date;
   lastSeenAt: Date;
   expiresAt: Date;
+  /** False while a Provider ID Login waits for the Portal TOTP code; such a row never authorizes anything. */
+  mfaPassed: boolean;
 }
 
 export interface SessionStore {
@@ -48,6 +53,24 @@ export interface SessionStore {
   touch(id: string, lastSeenAt: Date): Promise<void>;
   delete(id: string): Promise<void>;
   deleteForUser(userId: string): Promise<void>;
+}
+
+/** A Provider ID Link: only the issuer and the external subject, never tokens or profiles (ADR 0012). */
+export interface ExternalIdentityRecord {
+  userId: string;
+  issuer: string;
+  subject: string;
+  linkedAt: Date;
+  linkedById: string;
+}
+
+export interface ExternalIdentityStore {
+  findBySubject(issuer: string, subject: string): Promise<ExternalIdentityRecord | null>;
+  findForUser(userId: string): Promise<ExternalIdentityRecord | null>;
+  list(): Promise<ExternalIdentityRecord[]>;
+  link(record: ExternalIdentityRecord): Promise<void>;
+  /** Removes the user's link, whatever its issuer. */
+  unlink(userId: string): Promise<boolean>;
 }
 
 export interface SessionUser {
@@ -64,6 +87,9 @@ export interface ValidSession {
 }
 
 export type AuthResult = { ok: true; token: string; user: SessionUser } | { ok: false; reason: "invalid_credentials" };
+export type LinkResult = { ok: true } | { ok: false; reason: "session_expired" | "taken" | "invalid" };
+
+export type ExternalLoginResult = { ok: true; challenge: string } | { ok: false; reason: "not_linked" | "invalid_credentials" };
 
 export interface Enrollment {
   user: SessionUser;
@@ -73,6 +99,7 @@ export interface Enrollment {
 export interface AuthDeps {
   users: UserStore;
   sessions: SessionStore;
+  externalIdentities: ExternalIdentityStore;
   audit: AuditLog;
   totpKey: Buffer;
   clock?: () => Date;
@@ -86,8 +113,29 @@ const toSessionUser = (u: UserRecord): SessionUser => ({
   role: u.role,
 });
 
-export function createAuthService({ users, sessions, audit, totpKey, clock = () => new Date() }: AuthDeps) {
+export function createAuthService({ users, sessions, externalIdentities, audit, totpKey, clock = () => new Date() }: AuthDeps) {
   const invalid: AuthResult = { ok: false, reason: "invalid_credentials" };
+
+  async function openSession(user: UserRecord, now: Date, ip: string, correlationId: string, method: string): Promise<AuthResult> {
+    const token = randomBytes(32).toString("base64url");
+    await sessions.create({
+      id: hashToken(token),
+      userId: user.id,
+      csrfSecret: randomBytes(32).toString("base64url"),
+      createdAt: now,
+      lastSeenAt: now,
+      expiresAt: new Date(now.getTime() + SESSION_ABSOLUTE_MS),
+      mfaPassed: true,
+    });
+    await audit.append({
+      actor: { id: user.id, label: user.username },
+      action: "auth.login_succeeded",
+      target: { type: "User", id: user.id },
+      metadata: { ip, method },
+      correlationId,
+    });
+    return { ok: true, token, user: toSessionUser(user) };
+  }
 
   async function recordFailure(user: UserRecord, correlationId: string, ip: string) {
     const failed = user.failedLoginCount + 1;
@@ -103,6 +151,23 @@ export function createAuthService({ users, sessions, audit, totpKey, clock = () 
     } else {
       await users.update(user.id, { failedLoginCount: failed });
     }
+  }
+
+  /** A signed-in session (MFA passed, within idle and absolute limits) and its active user; ends stale ones. */
+  async function liveSession(id: string): Promise<{ id: string; user: UserRecord; csrfSecret: string } | null> {
+    const session = await sessions.find(id);
+    if (!session || !session.mfaPassed) return null;
+    const now = clock();
+    if (now >= session.expiresAt || now.getTime() - session.lastSeenAt.getTime() > SESSION_IDLE_MS) {
+      await sessions.delete(id);
+      return null;
+    }
+    const user = await users.findById(session.userId);
+    if (!user || !user.active) {
+      await sessions.delete(id);
+      return null;
+    }
+    return { id, user, csrfSecret: session.csrfSecret };
   }
 
   return {
@@ -146,42 +211,148 @@ export function createAuthService({ users, sessions, audit, totpKey, clock = () 
       }
 
       await users.update(user.id, { failedLoginCount: 0, lockedUntil: null, lastTotpStep: step });
-      const token = randomBytes(32).toString("base64url");
+      return openSession(user, now, context.ip, context.correlationId, "password");
+    },
+
+    /**
+     * Provider ID Login, step 1: the provider has identified the person. Opens a single-use MFA
+     * challenge for the linked Portal User; it is not a session until completeMfaChallenge succeeds.
+     */
+    async beginExternalLogin(
+      identity: { issuer: string; subject: string },
+      context: { ip: string; correlationId: string },
+    ): Promise<ExternalLoginResult> {
+      const now = clock();
+      const link = await externalIdentities.findBySubject(identity.issuer, identity.subject);
+      const user = link ? await users.findById(link.userId) : null;
+      const fail = async (reason: string) =>
+        audit.append({
+          actor: { id: user?.id ?? null, label: user?.username ?? "anonymous" },
+          action: "auth.login_failed",
+          target: { type: "User", id: user?.id ?? null },
+          metadata: { ip: context.ip, reason, method: "provider_id" },
+          correlationId: context.correlationId,
+        });
+      if (!user) {
+        await fail("not_linked");
+        return { ok: false, reason: "not_linked" };
+      }
+      const reason = !user.active
+        ? "disabled"
+        : user.lockedUntil && user.lockedUntil > now
+          ? "locked"
+          : !user.totpSecretEnc
+            ? "mfa_not_enrolled"
+            : null;
+      if (reason) {
+        await fail(reason);
+        return { ok: false, reason: "invalid_credentials" };
+      }
+      const challenge = randomBytes(32).toString("base64url");
       await sessions.create({
-        id: hashToken(token),
+        id: hashToken(challenge),
         userId: user.id,
         csrfSecret: randomBytes(32).toString("base64url"),
         createdAt: now,
         lastSeenAt: now,
-        expiresAt: new Date(now.getTime() + SESSION_ABSOLUTE_MS),
+        expiresAt: new Date(now.getTime() + MFA_CHALLENGE_MS),
+        mfaPassed: false,
       });
+      return { ok: true, challenge };
+    },
+
+    /** Provider ID Login, step 2: one TOTP attempt per challenge; success issues a fresh session token. */
+    async completeMfaChallenge(
+      challenge: string | undefined | null,
+      totpCode: string,
+      context: { ip: string; correlationId: string },
+    ): Promise<AuthResult> {
+      if (!challenge) return invalid;
+      const now = clock();
+      const id = hashToken(challenge);
+      const pending = await sessions.find(id);
+      if (!pending || pending.mfaPassed) return invalid;
+      await sessions.delete(id);
+      if (now >= pending.expiresAt) return invalid;
+      const user = await users.findById(pending.userId);
+      if (!user || !user.active || !user.totpSecretEnc || (user.lockedUntil && user.lockedUntil > now)) return invalid;
+      const step = verifyTotp(decryptSecret(user.totpSecretEnc, totpKey), totpCode.trim(), now, user.lastTotpStep);
+      if (step === null) {
+        await audit.append({
+          actor: { id: user.id, label: user.username },
+          action: "auth.login_failed",
+          target: { type: "User", id: user.id },
+          metadata: { ip: context.ip, reason: "mfa", method: "provider_id" },
+          correlationId: context.correlationId,
+        });
+        await recordFailure(user, context.correlationId, context.ip);
+        return invalid;
+      }
+      await users.update(user.id, { failedLoginCount: 0, lockedUntil: null, lastTotpStep: step });
+      return openSession(user, now, context.ip, context.correlationId, "provider_id");
+    },
+
+    /**
+     * Provider ID Link: the signed-in user (Local Account with MFA) links the identity the Membership
+     * Portal just returned. The session is named by its id because the Strict session cookie does not
+     * reach the cross-site callback; the sealed transaction carries it.
+     */
+    async linkOwnExternalIdentity(
+      input: { sessionId: string; issuer: string; subject: string },
+      context: { ip: string; correlationId: string },
+    ): Promise<LinkResult> {
+      const session = await liveSession(input.sessionId);
+      if (!session) return { ok: false, reason: "session_expired" };
+      const { user } = session;
+      const subject = input.subject.trim();
+      if (!EXTERNAL_SUBJECT.test(subject)) return { ok: false, reason: "invalid" };
+      const existing = await externalIdentities.findBySubject(input.issuer, subject);
+      if (existing && existing.userId !== user.id) {
+        await audit.append({
+          actor: { id: user.id, label: user.username },
+          action: "user.external_identity_link_refused",
+          target: { type: "User", id: user.id },
+          metadata: { ip: context.ip, reason: "taken" },
+          correlationId: context.correlationId,
+        });
+        return { ok: false, reason: "taken" };
+      }
+      if (existing) return { ok: true };
+      await externalIdentities.unlink(user.id);
+      await externalIdentities.link({ userId: user.id, issuer: input.issuer, subject, linkedAt: clock(), linkedById: user.id });
       await audit.append({
         actor: { id: user.id, label: user.username },
-        action: "auth.login_succeeded",
+        action: "user.external_identity_linked",
         target: { type: "User", id: user.id },
-        metadata: { ip: context.ip },
+        metadata: { ip: context.ip, issuer: input.issuer },
         correlationId: context.correlationId,
       });
-      return { ok: true, token, user: toSessionUser(user) };
+      return { ok: true };
+    },
+
+    /** The user removes their own link, or a Security Administrator removes anyone's. */
+    async unlinkExternalIdentity(input: { actor: SessionUser; userId: string; correlationId: string }): Promise<void> {
+      if (input.actor.id !== input.userId) requirePermission(input.actor, "user.manage");
+      if (!(await externalIdentities.unlink(input.userId))) return;
+      await audit.append({
+        actor: { id: input.actor.id, label: input.actor.username },
+        action: "user.external_identity_unlinked",
+        target: { type: "User", id: input.userId },
+        correlationId: input.correlationId,
+      });
+    },
+
+    async externalIdentityFor(userId: string): Promise<Pick<ExternalIdentityRecord, "issuer" | "subject" | "linkedAt"> | null> {
+      const link = await externalIdentities.findForUser(userId);
+      return link ? { issuer: link.issuer, subject: link.subject, linkedAt: link.linkedAt } : null;
     },
 
     async validateSession(token: string | undefined | null): Promise<ValidSession | null> {
       if (!token) return null;
-      const id = hashToken(token);
-      const session = await sessions.find(id);
-      if (!session) return null;
-      const now = clock();
-      if (now >= session.expiresAt || now.getTime() - session.lastSeenAt.getTime() > SESSION_IDLE_MS) {
-        await sessions.delete(id);
-        return null;
-      }
-      const user = await users.findById(session.userId);
-      if (!user || !user.active) {
-        await sessions.delete(id);
-        return null;
-      }
-      await sessions.touch(id, now);
-      return { id, user: toSessionUser(user), csrfToken: session.csrfSecret };
+      const live = await liveSession(hashToken(token));
+      if (!live) return null;
+      await sessions.touch(live.id, clock());
+      return { id: live.id, user: toSessionUser(live.user), csrfToken: live.csrfSecret };
     },
 
     verifyCsrf(session: ValidSession, token: string | undefined | null): boolean {
@@ -265,13 +436,17 @@ export function createAuthService({ users, sessions, audit, totpKey, clock = () 
       });
     },
 
-    async listUsers(actor: SessionUser): Promise<(SessionUser & { active: boolean; locked: boolean })[]> {
+    async listUsers(
+      actor: SessionUser,
+    ): Promise<(SessionUser & { active: boolean; locked: boolean; providerLinked: boolean })[]> {
       requirePermission(actor, "user.manage");
       const now = clock();
+      const linked = new Set((await externalIdentities.list()).map((l) => l.userId));
       return (await users.list()).map((u) => ({
         ...toSessionUser(u),
         active: u.active,
         locked: !!u.lockedUntil && u.lockedUntil > now,
+        providerLinked: linked.has(u.id),
       }));
     },
   };
@@ -330,5 +505,30 @@ export class InMemorySessionStore implements SessionStore {
   }
   async deleteForUser(userId: string) {
     for (const [id, s] of this.byId) if (s.userId === userId) this.byId.delete(id);
+  }
+}
+
+export class InMemoryExternalIdentityStore implements ExternalIdentityStore {
+  private readonly links: ExternalIdentityRecord[] = [];
+
+  async findBySubject(issuer: string, subject: string) {
+    return this.links.find((l) => l.issuer === issuer && l.subject === subject) ?? null;
+  }
+  async findForUser(userId: string) {
+    return this.links.find((l) => l.userId === userId) ?? null;
+  }
+  async list() {
+    return [...this.links];
+  }
+  async link(record: ExternalIdentityRecord) {
+    if (this.links.some((l) => (l.issuer === record.issuer && l.subject === record.subject) || l.userId === record.userId))
+      throw new Error("external identity already linked");
+    this.links.push(record);
+  }
+  async unlink(userId: string) {
+    const index = this.links.findIndex((l) => l.userId === userId);
+    if (index < 0) return false;
+    this.links.splice(index, 1);
+    return true;
   }
 }
