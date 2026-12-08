@@ -7,7 +7,7 @@ upload (HOSxP server, after the nightly backup has finished)
     Sends each finished ZIP from the last few days that has not been sent yet,
     over SFTP with a key that can only write into the GDCC inbox. Each file is
     written under a dot name and renamed when complete, together with a SHA-256
-    sidecar. A file much smaller than the recent ones, or whose ZIP directory
+    sidecar. A file much smaller than the recent ones from the same server, or whose ZIP directory
     cannot be read (the backup stopped mid-write), is not sent: it is recorded
     as FAILED. With --file NAME or --file YYYY-MM-DD (repeatable) it sends
     just those files, or that day's file, from the source directory, however old, even when sent or refused before; the
@@ -234,8 +234,22 @@ def zip_is_complete(path):
         return False
 
 
-def _baseline(state):
-    sizes = [size for _, size in sorted(state["uploaded"].items())][-HISTORY:]
+SERIES = re.compile(r"^(.*)_\d{14}\.zip$", re.IGNORECASE)
+
+
+def _series(name):
+    """The part of a backup name before its timestamp: the server (and layout) that made it."""
+    match = SERIES.match(name)
+    return (match.group(1) if match else name).lower()
+
+
+def _baseline(state, name):
+    """Median size of the last uploads from the same source, so a backup moved to another server
+    (different ZIP layout, different size) is not refused against the old server's sizes."""
+    series = _series(name)
+    same = sorted((stamp, size) for stamp, size in
+                  ((n[len(n) - 18:], s) for n, s in state["uploaded"].items() if _series(n) == series))
+    sizes = [size for _, size in same][-HISTORY:]
     if not sizes:
         return None
     sizes.sort()
@@ -316,7 +330,7 @@ def _upload(options, now):
         if not options.files and (name in state["uploaded"] or name in state["rejected"]):
             continue
         state["rejected"].pop(name, None)
-        baseline = _baseline(state)
+        baseline = _baseline(state, name)
         floor = max(options.min_bytes, int(baseline * options.min_ratio) if baseline else 0)
         if size < floor:
             state["rejected"][name] = size
