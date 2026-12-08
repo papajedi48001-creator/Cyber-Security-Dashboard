@@ -151,4 +151,49 @@ describe("loadConfig", () => {
     expectConfigError({ ...VALID_ENV, CLOUDFLARE_API_TOKEN: "t" }, "CLOUDFLARE_ZONE_ID");
     expectConfigError({ ...VALID_ENV, CLOUDFLARE_API_TOKEN: "t", CLOUDFLARE_ZONE_ID: "example.com" }, "CLOUDFLARE_ZONE_ID");
   });
+
+  describe("Provider ID sign-in (ADR 0012)", () => {
+    const PROVIDER = {
+      PROVIDER_ID_SSO_ISSUER: "https://members.hospital.example/",
+      PROVIDER_ID_SSO_CLIENT_ID: "security-portal",
+      PROVIDER_ID_SSO_CLIENT_SECRET_FILE: "/etc/portal/provider-id.secret",
+    };
+    const secretFile = (path: string) => {
+      if (path !== "/etc/portal/provider-id.secret") throw new Error("ENOENT");
+      return "x".repeat(40) + "\n";
+    };
+
+    it("is off when no issuer is set", () => {
+      expect(loadConfig(VALID_ENV).providerId).toBeUndefined();
+    });
+
+    it("reads the client secret from its file and derives the redirect URI", () => {
+      const config = loadConfig({ ...VALID_ENV, ...PROVIDER }, secretFile);
+      expect(config.providerId).toEqual({
+        issuer: "https://members.hospital.example",
+        clientId: "security-portal",
+        clientSecret: "x".repeat(40),
+        redirectUri: "https://portal.hospital.example/auth/provider-id/callback",
+      });
+    });
+
+    it("requires https for the issuer", () => {
+      expectConfigError({ ...VALID_ENV, ...PROVIDER, PROVIDER_ID_SSO_ISSUER: "http://members.hospital.example" }, "PROVIDER_ID_SSO_ISSUER");
+    });
+
+    it.each(["PROVIDER_ID_SSO_CLIENT_ID", "PROVIDER_ID_SSO_CLIENT_SECRET_FILE"])("requires %s with an issuer", (name) => {
+      expectConfigError({ ...VALID_ENV, ...PROVIDER, [name]: "" }, name);
+    });
+
+    it("refuses an unreadable or short secret without printing it", () => {
+      const error = expectConfigError({ ...VALID_ENV, ...PROVIDER, PROVIDER_ID_SSO_CLIENT_SECRET_FILE: "/missing" }, "PROVIDER_ID_SSO_CLIENT_SECRET_FILE");
+      expect(error.message).not.toContain("x".repeat(40));
+      try {
+        loadConfig({ ...VALID_ENV, ...PROVIDER }, () => "short");
+        throw new Error("expected ConfigError");
+      } catch (e) {
+        expect((e as ConfigError).variables).toContain("PROVIDER_ID_SSO_CLIENT_SECRET_FILE");
+      }
+    });
+  });
 });
