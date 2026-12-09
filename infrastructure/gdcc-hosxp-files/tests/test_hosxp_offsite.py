@@ -187,6 +187,18 @@ class UploadTestCase(unittest.TestCase):
         self.assertRegex(self.evidence()[1], r"^hosxp-daily-zip,FAILED,[^,]+,1500,no,$")
         self.assertIn("MySQL_backup_a_20261125000104.ZIP", json.loads(self.state.read_text())["rejected"])
 
+    def test_compares_size_only_with_earlier_backups_from_the_same_source(self):
+        # The nightly backup moved to another server whose ZIP layout differs in size.
+        state = {"uploaded": {"MySQL_backup_a_11093_20261124000104.ZIP": 4000,
+                              "MySQL_backup_a_11093_20261123000104.ZIP": 4200}}
+        self.state.write_text(json.dumps(state))
+        make_zip(self.source, "MySQL_backup_b_hos_20261125000104.ZIP", 1500, 90)
+        self.assertEqual(self.run_upload(), 0)
+        self.assertTrue((self.remote / "inbox" / "MySQL_backup_b_hos_20261125000104.ZIP").exists())
+        make_zip(self.source, "MySQL_backup_b_hos_20261126000104.ZIP", 600, 90)
+        self.assertEqual(self.run_upload(), 1)
+        self.assertIn("MySQL_backup_b_hos_20261126000104.ZIP", json.loads(self.state.read_text())["rejected"])
+
     def test_refuses_a_file_below_the_absolute_minimum_without_history(self):
         make_zip(self.source, "MySQL_backup_a_20261125000104.ZIP", 500, 90)
         self.assertEqual(self.run_upload(), 1)

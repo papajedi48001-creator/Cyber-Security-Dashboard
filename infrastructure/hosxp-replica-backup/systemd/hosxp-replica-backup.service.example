@@ -1,0 +1,13 @@
+# /etc/systemd/system/hosxp-replica-backup.service — on the HOSxP replica server
+# Nightly backup of the hos database from the replica into the NAS folder the old BMS task used.
+[Unit]
+Description=Nightly HOSxP backup from the replica to the NAS
+Wants=network-online.target
+After=network-online.target mariadb.service
+RequiresMountsFor=/mnt/hosxp-backup
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 /opt/hosxp-replica-backup/hosxp_replica_backup.py --dest /mnt/hosxp-backup/HOSxP_Backup_Daily --host-label REPLICA_ADDRESS --database hos --connection hosxp
+TimeoutStartSec=8h
+Nice=10

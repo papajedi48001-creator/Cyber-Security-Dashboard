@@ -182,14 +182,32 @@ export function sortBoard<T extends { triage: Triage; group?: string }>(tiles: T
     .map(({ tile }) => tile);
 }
 
-/** MariaDB Replica module tile (ADR 0016): the worst pair. No reports, or only stale ones, is unknown. */
-export function dbReplicaTriage(pairs: { pair: string; state: "healthy" | "lagging" | "broken" | "stale" | "waiting" }[]): Triage {
-  if (pairs.length === 0) return { level: "unknown", text: "ยังไม่มีรายงานจาก Replica Reporter" };
-  const broken = pairs.filter((p) => p.state === "broken");
-  if (broken.length) return { level: "act", text: `replica หยุดทำงาน: ${broken.map((p) => p.pair).join(", ")}` };
-  const unknown = pairs.filter((p) => p.state === "stale" || p.state === "waiting");
-  if (unknown.length) return { level: "unknown", text: `ไม่มีรายงานล่าสุด: ${unknown.map((p) => p.pair).join(", ")}` };
-  const lagging = pairs.filter((p) => p.state === "lagging");
-  if (lagging.length) return { level: "check", text: `ล่าช้า: ${lagging.map((p) => p.pair).join(", ")}` };
-  return { level: "ok", text: `ทำสำเนาปกติ ${pairs.length} คู่` };
+/**
+ * MariaDB Replica module tile: Replica Reporter pairs (ADR 0016) and servers the Portal checks
+ * itself (ADR 0018), worst first. Nothing to show, or only stale results, is unknown, never ok.
+ */
+export function dbReplicaTriage(
+  pairs: { pair: string; state: "healthy" | "lagging" | "broken" | "stale" | "waiting" }[],
+  servers: { name: string; state: "healthy" | "lagging" | "broken" | "unavailable" | "stale" | "not_configured" }[] = [],
+  tables: { table: string; state: "match" | "behind" | "mismatch" | "error" | "stale" }[] = [],
+): Triage {
+  if (pairs.length === 0 && servers.length === 0) return { level: "unknown", text: "ยังไม่มีรายงานจาก Replica Reporter หรือเครื่องที่เพิ่มในตั้งค่า" };
+  const names = (list: string[]) => list.join(", ");
+  const broken = [...pairs.filter((p) => p.state === "broken").map((p) => p.pair), ...servers.filter((s) => s.state === "broken").map((s) => s.name)];
+  if (broken.length) return { level: "act", text: `replica หยุดทำงาน: ${names(broken)}` };
+  const unreachable = servers.filter((s) => s.state === "unavailable").map((s) => s.name);
+  if (unreachable.length) return { level: "act", text: `Portal เชื่อมต่อไปตรวจไม่ได้: ${names(unreachable)}` };
+  const unknownPairs = pairs.filter((p) => p.state === "stale" || p.state === "waiting").map((p) => p.pair);
+  if (unknownPairs.length) return { level: "unknown", text: `ไม่มีรายงานล่าสุด: ${names(unknownPairs)}` };
+  const unknownServers = servers.filter((s) => s.state === "stale" || s.state === "not_configured").map((s) => s.name);
+  if (unknownServers.length) return { level: "unknown", text: `ไม่มีผลตรวจล่าสุด: ${names(unknownServers)}` };
+  const lagging = [...pairs.filter((p) => p.state === "lagging").map((p) => p.pair), ...servers.filter((s) => s.state === "lagging").map((s) => s.name)];
+  if (lagging.length) return { level: "check", text: `ล่าช้า: ${names(lagging)}` };
+  // Table comparisons (ADR 0019): a replica a few rows behind is normal lag; extra or different rows are not.
+  const mismatched = tables.filter((t) => t.state === "mismatch").map((t) => t.table);
+  if (mismatched.length) return { level: "check", text: `ตารางไม่ตรงกัน: ${names(mismatched)}` };
+  const unread = tables.filter((t) => t.state === "error" || t.state === "stale").map((t) => t.table);
+  if (unread.length) return { level: "unknown", text: `เทียบตารางไม่ได้: ${names(unread)}` };
+  const counts = [pairs.length ? `${pairs.length} คู่` : "", servers.length ? `${servers.length} เครื่อง` : ""].filter(Boolean).join(" ");
+  return { level: "ok", text: `ทำสำเนาปกติ ${counts}` };
 }

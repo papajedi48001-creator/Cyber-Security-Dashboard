@@ -1,3 +1,5 @@
+import { StatGrid } from "@/components/Board";
+import { figure, issues, ratio } from "@/lib/ui/stat";
 import Link from "next/link";
 import { ModuleHeader } from "@/components/ModuleHeader";
 import { can } from "@/lib/auth/authorize";
@@ -62,6 +64,7 @@ export default async function BackupsPage({
   const services = getServices();
   const statuses = await services.backups.listBackupStatus(session.user);
   const unverified = statuses.filter((s) => s.recovery !== "verified").length;
+  const health = (h: (typeof statuses)[number]["health"]) => statuses.filter((s) => s.health === h).length;
   const triage = backupsTriage({ healths: statuses.map((s) => s.health), unverified });
   const canRecord = can(session.user, "backup.record");
   const isAdmin = can(session.user, "config.manage");
@@ -77,6 +80,14 @@ export default async function BackupsPage({
         tabs={BACKUP_TABS}
         current={tab}
         basePath="/backups"
+      />
+      <StatGrid
+        stats={[
+          { label: "งานที่สำรองตามรอบ", stat: ratio({ ok: health("ok"), total: statuses.length, note: statuses.length ? "งาน backup ที่ติดตาม" : "ยังไม่มีงานที่ติดตาม", short: health("failing") + health("stale") ? "bad" : "warn" }) },
+          { label: "ยืนยันกู้คืนได้", stat: ratio({ ok: statuses.length - unverified, total: statuses.length, note: "มีผลทดสอบกู้คืน" }) },
+          { label: "ล้มเหลวหรือขาดรอบ", stat: issues({ count: health("failing") + health("stale") + health("unencrypted"), note: "รวมงานที่ไม่ได้เข้ารหัส", tone: "bad", unknown: statuses.length === 0 }) },
+          { label: "ไม่มีข้อมูล", stat: health("unknown") ? { value: String(health("unknown")), note: "ไม่ได้แปลว่าปกติ", tone: "unknown", fraction: 0 } : figure({ value: "0", note: "ทุกงานมีผลรายงาน", unknown: statuses.length === 0 }) },
+        ]}
       />
       {params.error && <p className="error" role="alert">{params.error}</p>}
       {params.notice && <p className="state-ok" role="status">{params.notice}</p>}

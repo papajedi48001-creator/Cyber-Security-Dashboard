@@ -1,3 +1,6 @@
+import { StatGrid } from "@/components/Board";
+import { figure, issues, triageTone, unknownStat } from "@/lib/ui/stat";
+import { gdccFilesTriage, TRIAGE_LABELS } from "@/lib/ui/triage";
 import Link from "next/link";
 import { MenuDismiss } from "@/components/MenuDismiss";
 import { can } from "@/lib/auth/authorize";
@@ -112,10 +115,26 @@ export default async function BackupFilesPage({ searchParams }: { searchParams: 
   const nas = evaluateNasStatus(config.gdccFiles ? await readNasStatus(config.gdccFiles.statusPath) : null, now);
   const requests = await backupFiles.list(session.user);
   const csrf = <input type="hidden" name="csrf" value={session.csrfToken} />;
+  const filesTriage = gdccFilesTriage({ configured, ...view });
+  const missingDays = view.days.filter((d) => d.state === "missing").length;
 
   return (
     <>
-      <ModuleHeader name={getModule("cloud-backup").name} tabs={BACKUP_TABS} current="files" basePath="/backups" />
+      <ModuleHeader name={getModule("cloud-backup").name} tabs={BACKUP_TABS} current="files" basePath="/backups" asOf={now} />
+      <StatGrid
+        stats={[
+          { label: "ไฟล์ HOSxP ที่ GDCC", stat: { ...unknownStat(filesTriage.text), ...(filesTriage.level === "unknown" ? {} : { value: TRIAGE_LABELS[filesTriage.level], tone: triageTone(filesTriage.level), fraction: filesTriage.level === "ok" ? 1 : 0.15 }), note: filesTriage.text } },
+          { label: "ไฟล์บน GDCC", stat: figure({ value: String(view.files.length), note: view.files[0] ? `ล่าสุด ${view.files[0].backupDate}` : "ไม่พบไฟล์", unknown: view.state !== "fresh" }) },
+          { label: "วันที่ขาดไฟล์", stat: issues({ count: missingDays, note: missingDays ? "ต้องตามหาหรืออัปโหลดเอง" : "มีไฟล์ครบทุกวัน", tone: "bad", unknown: view.state !== "fresh" }) },
+          {
+            label: "พื้นที่ GDCC",
+            stat:
+              view.volume && view.state === "fresh"
+                ? { value: `${view.volume.usedPercent}%`, note: view.volume.level === "ok" ? "พื้นที่เพียงพอ" : view.volume.level === "expand" ? "ใกล้เต็ม ควรขอเพิ่มพื้นที่" : "กำลังลบไฟล์เก่าเพื่อคืนพื้นที่", tone: view.volume.level === "ok" ? "ok" : view.volume.level === "expand" ? "warn" : "bad", fraction: view.volume.usedPercent / 100 }
+                : unknownStat("ไม่มีรายงานพื้นที่ที่เป็นปัจจุบัน"),
+          },
+        ]}
+      />
       <h2>ไฟล์ backup HOSxP</h2>
       <p className="lead">
         ไฟล์ ZIP รายวันของ HOSxP บน GDCC และ NAS ในโรงพยาบาล Portal เห็นเฉพาะชื่อไฟล์ ขนาด และผลตรวจ ไม่มีปุ่มลบทันทีหรือกู้คืน

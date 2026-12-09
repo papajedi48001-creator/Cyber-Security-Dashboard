@@ -1,3 +1,6 @@
+import { StatGrid } from "@/components/Board";
+import { figure, type Tone } from "@/lib/ui/stat";
+import type { SlaState } from "@/lib/incidents/sla";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { can } from "@/lib/auth/authorize";
@@ -9,6 +12,10 @@ import { getServices } from "@/lib/server/context";
 import { requireModulePage } from "@/lib/server/session";
 import { CATEGORY_LABELS, type Category } from "@/lib/wazuh/normalize-alert";
 import { incidentAction } from "../actions";
+
+const SEVERITY_NAMES = { P1: "วิกฤต", P2: "สูง", P3: "ปานกลาง", P4: "ต่ำ" } as const;
+const SEVERITY_FILL = { P1: 1, P2: 0.75, P3: 0.5, P4: 0.25 } as const;
+const SLA_TONE: Record<SlaState, Tone> = { met: "ok", pending: "warn", due_soon: "warn", breached: "bad" };
 
 const TIMELINE_LABELS: Record<string, string> = {
   created: "เปิด incident",
@@ -44,7 +51,8 @@ export default async function IncidentPage({
   const assignees = await incidents.listAssignees(session.user);
   const names = new Map(assignees.map((a) => [a.id, a.displayName]));
   const name = (userId: string | null) => (userId ? (names.get(userId) ?? userId) : "ระบบ");
-  const sla = SLA_LABELS[slaState(i, new Date())];
+  const slaNow = slaState(i, new Date());
+  const sla = SLA_LABELS[slaNow];
   const user = session.user;
   const writable = can(user, "incident.write");
   const isOwner = i.ownerId === user.id;
@@ -65,6 +73,14 @@ export default async function IncidentPage({
       <h1>
         {i.number} <span className={`badge ${i.severity}`}>{i.severity}</span>
       </h1>
+      <StatGrid
+        stats={[
+          { label: "ระดับ", stat: { value: i.severity, note: SEVERITY_NAMES[i.severity], tone: i.severity === "P1" ? "bad" : i.severity === "P2" ? "warn" : "ok", fraction: SEVERITY_FILL[i.severity] } },
+          { label: "สถานะ", stat: figure({ value: STATUS_LABELS[i.status], note: i.ownerId ? `ผู้รับผิดชอบ ${name(i.ownerId)}` : "ยังไม่มอบหมาย" }) },
+          { label: "SLA รับทราบ", stat: { value: sla.text, note: `กำหนด ${formatBangkok(i.acknowledgeDue)}`, tone: SLA_TONE[slaNow], fraction: slaNow === "pending" ? 0.5 : slaNow === "breached" ? 0.15 : 1 } },
+          { label: "Alert ที่เชื่อม", stat: figure({ value: String(alerts.length), note: "อ้างอิงใน Wazuh" }) },
+        ]}
+      />
       {error && <p className="error" role="alert">{error}</p>}
       <div className="card">
         <h2>{i.title}</h2>

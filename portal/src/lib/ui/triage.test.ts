@@ -244,4 +244,19 @@ describe("dbReplicaTriage", () => {
     expect(dbReplicaTriage([{ pair: "a", state: "lagging" }]).level).toBe("check");
     expect(dbReplicaTriage([{ pair: "a", state: "healthy" }])).toEqual({ level: "ok", text: "ทำสำเนาปกติ 1 คู่" });
   });
+  it("counts servers the Portal checks itself, and never calls a stale one ok", () => {
+    expect(dbReplicaTriage([], [{ name: "r252", state: "healthy" }])).toEqual({ level: "ok", text: "ทำสำเนาปกติ 1 เครื่อง" });
+    expect(dbReplicaTriage([{ pair: "a", state: "healthy" }], [{ name: "r252", state: "healthy" }])).toEqual({ level: "ok", text: "ทำสำเนาปกติ 1 คู่ 1 เครื่อง" });
+    expect(dbReplicaTriage([], [{ name: "r252", state: "unavailable" }])).toEqual({ level: "act", text: "Portal เชื่อมต่อไปตรวจไม่ได้: r252" });
+    expect(dbReplicaTriage([{ pair: "a", state: "healthy" }], [{ name: "r252", state: "broken" }]).level).toBe("act");
+    expect(dbReplicaTriage([], [{ name: "r252", state: "stale" }])).toEqual({ level: "unknown", text: "ไม่มีผลตรวจล่าสุด: r252" });
+    expect(dbReplicaTriage([], [{ name: "r252", state: "lagging" }]).level).toBe("check");
+  });
+  it("asks for a check when compared tables do not match, and is unknown when they cannot be read", () => {
+    const ok = [{ name: "r252", state: "healthy" as const }];
+    expect(dbReplicaTriage([], ok, [{ table: "demo.visits", state: "mismatch" }])).toEqual({ level: "check", text: "ตารางไม่ตรงกัน: demo.visits" });
+    expect(dbReplicaTriage([], ok, [{ table: "demo.visits", state: "error" }])).toEqual({ level: "unknown", text: "เทียบตารางไม่ได้: demo.visits" });
+    expect(dbReplicaTriage([], ok, [{ table: "demo.visits", state: "behind" }, { table: "demo.orders", state: "match" }]).level).toBe("ok");
+    expect(dbReplicaTriage([], [{ name: "r252", state: "broken" }], [{ table: "demo.visits", state: "mismatch" }]).level).toBe("act");
+  });
 });

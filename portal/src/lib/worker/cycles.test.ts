@@ -107,4 +107,31 @@ describe("worker cycles", () => {
       },
     });
   });
+
+  it("checks the replica servers added in settings, loaded fresh on every run", async () => {
+    let calls = 0;
+    const finding = { category: "replica_health", sourceName: "replica-server:a", severity: "P3" as const, title: "replica a", detectedAt: new Date() };
+    const { cycles, logs } = deps({
+      checkReplicaServers: async () => {
+        calls++;
+        return [{ source: "replica-server:a", check: async () => ({ check: { state: "unavailable", lagSeconds: null, consecutiveFailures: 2 }, finding }) }];
+      },
+    });
+    await cycles.replicaServers();
+    await cycles.replicaServers();
+    expect(calls).toBe(2);
+    expect(logs[0]).toMatchObject({ event: "replica_servers", detail: { replicas: [{ source: "replica-server:a", state: "unavailable", incidentsRaised: ["INC-replica-server:a"] }] } });
+    const none = deps({ checkReplicaServers: async () => [] });
+    await none.cycles.replicaServers();
+    expect(none.logs[0]).toMatchObject({ event: "replica_servers", detail: { status: "not_configured" } });
+  });
+
+  it("runs due table comparisons and logs only counts per pair", async () => {
+    const off = deps();
+    await off.cycles.tableCompare();
+    expect(off.logs[0]).toMatchObject({ event: "table_compare", detail: { status: "not_configured" } });
+    const on = deps({ compareTables: async () => ({ pairs: [{ id: "cmp1", tables: 2, errors: 0 }] }) });
+    await on.cycles.tableCompare();
+    expect(on.logs[0]).toMatchObject({ event: "table_compare", detail: { pairs: [{ id: "cmp1", tables: 2, errors: 0 }] } });
+  });
 });

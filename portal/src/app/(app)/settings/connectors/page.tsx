@@ -1,3 +1,5 @@
+import { StatGrid } from "@/components/Board";
+import { figure, issues, ratio } from "@/lib/ui/stat";
 import { formatBangkok } from "@/lib/format";
 import { getServices } from "@/lib/server/context";
 import { requirePageSession } from "@/lib/server/session";
@@ -22,6 +24,13 @@ export default async function ConnectorsPage() {
       <p className="muted">
         ทุก connector ใช้บัญชีสิทธิ์อ่านอย่างเดียว รหัสเก็บแบบเข้ารหัสและแก้ได้อย่างเดียว ไม่แสดงกลับ การเปลี่ยนแปลงบันทึกใน audit log โดยไม่มีค่ารหัส
       </p>
+      <StatGrid
+        stats={[
+          { label: "เชื่อมต่อปกติ", stat: ratio({ ok: list.filter((c) => !c.lastError && c.lastSuccessAt).length, total: list.length, note: "connector ทั้งหมด", short: list.some((c) => c.lastError) ? "bad" : "warn" }) },
+          { label: "เชื่อมต่อไม่สำเร็จ", stat: issues({ count: list.filter((c) => c.lastError).length, note: "ดูข้อผิดพลาดในแต่ละรายการ", tone: "bad" }) },
+          { label: "รอข้อมูล", stat: list.some((c) => !c.lastError && !c.lastSuccessAt) ? { value: String(list.filter((c) => !c.lastError && !c.lastSuccessAt).length), note: "ยังไม่เคยดึงสำเร็จ ไม่ได้แปลว่าปกติ", tone: "unknown", fraction: 0 } : figure({ value: "0", note: "ทุกรายการเคยดึงสำเร็จ" }) },
+        ]}
+      />
       {!connectors.encryptionReady && (
         <div className="notice warn">
           ยังไม่ได้ตั้งค่า SETTINGS_ENCRYPTION_KEY บนเซิร์ฟเวอร์ จึงยังบันทึกจากหน้านี้ไม่ได้ ระบบใช้ค่าจากไฟล์ตั้งค่าไปก่อน

@@ -48,8 +48,50 @@ model User {
   createdAt        DateTime  @default(now())
   updatedAt        DateTime  @updatedAt
 
-  sessions       Session[]
-  ownedIncidents Incident[] @relation("IncidentOwner")
+  sessions         Session[]
+  externalIdentity ExternalIdentity?
+  ownedIncidents   Incident[]        @relation("IncidentOwner")
+}
+
+// Provider ID Link (ADR 0012): the Membership Portal's issuer and member ID only. No national ID
+// numbers, provider tokens or raw profiles are stored. One link per Portal User.
+model ExternalIdentity {
+  id         String   @id @default(cuid())
+  userId     String   @unique
+  issuer     String   @db.VarChar(255)
+  subject    String   @db.VarChar(64)
+  linkedAt   DateTime @default(now())
+  linkedById String
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([issuer, subject])
+}
+
+// Provider ID Login settings (ADR 0012), edited on the settings page. A single row, id "default".
+// The client secret is AES-256-GCM encrypted; it is shown only once, when generated.
+/// A first Provider ID sign-in waiting for a Security Administrator (ADR 0020).
+model AccessRequest {
+  id                String   @id @default(cuid())
+  issuer            String   @db.VarChar(255)
+  subject           String   @db.VarChar(64)
+  displayName       String   @db.VarChar(120)
+  suggestedUsername String?  @db.VarChar(64)
+  requestedAt       DateTime @default(now())
+
+  @@unique([issuer, subject])
+}
+
+model ProviderIdSetting {
+  id              String   @id @db.VarChar(16)
+  enabled         Boolean  @default(false)
+  issuer          String   @db.VarChar(255)
+  clientId        String   @db.VarChar(64)
+  clientSecretEnc String?  @db.VarChar(512)
+  caCertPem       String?  @db.Text
+  portalMfa       Boolean  @default(true)
+  updatedAt       DateTime @updatedAt
+  updatedById     String?
 }
 
 model Session {
@@ -395,6 +437,57 @@ model DbReplicaReport {
   report      String   @db.MediumText
 
   @@id([pair, side])
+}
+
+/// MariaDB replica servers the Portal checks itself (ADR 0017). The password is encrypted with SETTINGS_ENCRYPTION_KEY.
+model ReplicaServer {
+  id         String   @id @db.VarChar(32)
+  name       String   @unique @db.VarChar(64)
+  host       String   @db.VarChar(255)
+  port       Int
+  username   String   @db.VarChar(128)
+  secretEnc  String   @db.Text
+  connection String   @db.VarChar(64)
+  enabled    Boolean
+  createdAt  DateTime
+  updatedAt  DateTime
+  updatedBy  String   @db.VarChar(64)
+}
+
+/// Master/replica pairs whose chosen tables are compared by row count and largest auto-increment key (ADR 0019).
+model TableComparePair {
+  id               String    @id @db.VarChar(32)
+  name             String    @unique @db.VarChar(64)
+  masterHost       String    @db.VarChar(255)
+  masterPort       Int
+  masterUser       String    @db.VarChar(128)
+  masterSecretEnc  String    @db.Text
+  replicaHost      String    @db.VarChar(255)
+  replicaPort      Int
+  replicaUser      String    @db.VarChar(128)
+  replicaSecretEnc String    @db.Text
+  tables           String    @db.Text
+  intervalMinutes  Int
+  enabled          Boolean
+  lastRunAt        DateTime?
+  createdAt        DateTime
+  updatedAt        DateTime
+  updatedBy        String    @db.VarChar(64)
+}
+
+/// Latest numbers per compared table: row counts and largest auto-increment key only, never row data.
+model TableCompareResult {
+  pairId        String   @db.VarChar(32)
+  tableName     String   @db.VarChar(130)
+  masterRows    BigInt?
+  masterMaxKey  BigInt?
+  masterError   String?  @db.VarChar(255)
+  replicaRows   BigInt?
+  replicaMaxKey BigInt?
+  replicaError  String?  @db.VarChar(255)
+  checkedAt     DateTime
+
+  @@id([pairId, tableName])
 }
 
 model ReplicaCheck {
