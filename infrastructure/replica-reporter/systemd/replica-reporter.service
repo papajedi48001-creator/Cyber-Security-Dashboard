@@ -1,0 +1,16 @@
+[Unit]
+Description=Replica Reporter: send a db-replica-report/v1 report to the Portal (ADR 0016)
+Wants=network-online.target
+After=network-online.target mariadb.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/replica-reporter.sh
+# Reads file sizes under the data directory and talks to the local database only.
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+NoNewPrivileges=true
+TimeoutStartSec=120
+Nice=10
+IOSchedulingClass=idle

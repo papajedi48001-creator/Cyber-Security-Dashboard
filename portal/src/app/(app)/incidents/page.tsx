@@ -1,3 +1,5 @@
+import { ModuleHeader } from "@/components/ModuleHeader";
+import { getModule } from "@/lib/modules/registry";
 import Link from "next/link";
 import { can } from "@/lib/auth/authorize";
 import { formatBangkok } from "@/lib/format";
@@ -5,7 +7,7 @@ import { SLA_LABELS } from "@/lib/incidents/labels";
 import { slaState } from "@/lib/incidents/sla";
 import { STATUS_LABELS, type IncidentFilter } from "@/lib/incidents/service";
 import { getServices } from "@/lib/server/context";
-import { requirePageSession } from "@/lib/server/session";
+import { requireModulePage } from "@/lib/server/session";
 import { CATEGORY_LABELS, suggestedSeverity, type Category } from "@/lib/wazuh/normalize-alert";
 import { createIncidentAction, promoteAlertAction } from "./actions";
 
@@ -16,7 +18,7 @@ const VIEWS: { value: NonNullable<IncidentFilter["view"]>; label: string }[] = [
 ];
 
 export default async function IncidentsPage({ searchParams }: { searchParams: Promise<{ view?: string; error?: string }> }) {
-  const session = await requirePageSession("incident.read");
+  const session = await requireModulePage("incidents");
   const params = await searchParams;
   const view = VIEWS.find((v) => v.value === params.view)?.value ?? "open";
   const { incidents, notifier } = getServices();
@@ -29,7 +31,7 @@ export default async function IncidentsPage({ searchParams }: { searchParams: Pr
   const writable = can(session.user, "incident.write");
   return (
     <>
-      <h1>Incident</h1>
+      <ModuleHeader name={getModule("incidents").name} />
       <p className="lead">Security Incident ที่ต้องมีผู้รับผิดชอบ และ Security Event จาก Wazuh ที่รอคัดกรอง</p>
       {params.error && <p className="error" role="alert">{params.error}</p>}
       {notifier.channelsConfigured.length === 0 && (

@@ -104,21 +104,23 @@ test("a second operator reviews the closure", async ({ browser }) => {
 test("a failed backup shows as failing on the overview", async ({ browser }) => {
   const job = `e2e-uat-backup-${run}`;
   const admin = await pageAs(browser, "admin");
-  await admin.goto("/backups");
+  await admin.goto("/backups?tab=record");
   await admin.getByLabel("ชื่องาน (A-Z a-z 0-9 . _ -)").fill(job);
   await admin.getByRole("button", { name: "เพิ่มงาน" }).click();
   await expect(admin.getByRole("status")).toHaveText("บันทึกแล้ว");
 
   const operator = await pageAs(browser, "opA");
-  await operator.goto("/backups");
+  await operator.goto("/backups?tab=record");
   const form = operator.locator("form").filter({ hasText: "บันทึกผล backup" });
   await form.getByLabel("งาน").selectOption(job);
   await form.getByLabel("ผล").selectOption("FAILED");
   await form.getByLabel("เสร็จเมื่อ (เวลาไทย)").fill(new Date(Date.now() + 7 * 3_600_000 - 60_000).toISOString().slice(0, 16));
   await form.getByRole("button", { name: "บันทึกผล backup" }).click();
+  await expect(operator.getByRole("status")).toHaveText("บันทึกแล้ว");
+  await operator.goto("/backups");
   await expect(operator.getByRole("row").filter({ hasText: job })).toContainText("ล้มเหลว");
   await operator.goto("/overview");
-  await expect(operator.getByText(`${job}: ล้มเหลว 1 ครั้งติดกัน`)).toBeVisible();
+  await expect(operator.locator(".tile").filter({ hasText: "Backup และ Cloud Backup" })).toContainText("ต้องดำเนินการ");
 });
 
 test("an expired port exception no longer hides exposure and opens an incident", async ({ browser }) => {

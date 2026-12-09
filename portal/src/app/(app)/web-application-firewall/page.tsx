@@ -1,6 +1,8 @@
+import { ModuleHeader } from "@/components/ModuleHeader";
+import { getModule } from "@/lib/modules/registry";
 import { formatBangkok } from "@/lib/format";
 import { getServices } from "@/lib/server/context";
-import { requirePageSession } from "@/lib/server/session";
+import { requireModulePage } from "@/lib/server/session";
 
 const STATUS_CLASS = { fresh: "state-ok", stale: "state-warn", error: "state-bad", unavailable: "state-bad" } as const;
 
@@ -21,13 +23,13 @@ function Top({ title, rows }: { title: string; rows: { label: string; count: num
 }
 
 export default async function WafPage() {
-  const session = await requirePageSession("evidence.read");
+  const session = await requireModulePage("cloud-waf");
   const s = await getServices().waf.getSampledWafSummary(session.user);
   const max = Math.max(1, ...s.trend.map((t) => t.count));
 
   return (
     <>
-      <h1>Cloudflare WAF (ข้อมูลสุ่มตัวอย่าง)</h1>
+      <ModuleHeader name={getModule("cloud-waf").name} />
       <p className="card state-warn" role="note">
         Cloudflare แผน Free ให้ข้อมูลเหตุการณ์แบบสุ่มตัวอย่าง (sampled) ใช้ดูแนวโน้มและคัดแยกความผิดปกติเท่านั้น ไม่ใช่บันทึกคำขอเว็บครบทุกครั้ง
         และไม่ใช้เป็นหลักฐานว่าไม่มีการโจมตี

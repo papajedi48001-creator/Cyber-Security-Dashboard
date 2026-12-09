@@ -187,3 +187,23 @@ export function manualUploadCommands(target: string): { start: string; log: stri
   const unit = `hosxp-offsite-upload-file@${target}.service`;
   return { start: `sudo systemctl start ${unit}`, log: `sudo journalctl -u ${unit}` };
 }
+
+const BACKUP_FILE = /^MySQL_backup_[A-Za-z0-9._-]+\.zip$/i;
+const RESTORE_DESTINATION = /^[a-z_][a-z0-9_-]*@[A-Za-z0-9][A-Za-z0-9.-]*$/;
+
+/**
+ * PowerShell lines an operator runs on the machine that should hold a copy (ADR 0017, A): sftp with
+ * their own read-only hosxp-restore key, straight from GDCC, resumable, then a SHA-256 check. The
+ * Portal only shows them; it never handles the file. null without a destination or for a bad name.
+ */
+export function downloadCommands(file: string, destination: string | undefined): string[] | null {
+  if (!destination || !RESTORE_DESTINATION.test(destination)) return null;
+  if (!BACKUP_FILE.test(file) || file.includes("..")) return null;
+  const key = '"$env:USERPROFILE\\.ssh\\gdcc_restore"';
+  return [
+    '$d = "$env:USERPROFILE\\Downloads\\hosxp-restore"; New-Item -ItemType Directory -Force $d | Out-Null',
+    `sftp -a -i ${key} ${destination}:/${file} $d\\`,
+    `sftp -i ${key} ${destination}:/${file}.sha256 $d\\`,
+    `if ((Get-FileHash "$d\\${file}" -Algorithm SHA256).Hash.ToLower() -eq (Get-Content "$d\\${file}.sha256").Split(" ")[0].ToLower()) { "checksum ตรง" } else { "checksum ไม่ตรง ห้ามใช้ไฟล์นี้" }`,
+  ];
+}

@@ -1,38 +1,39 @@
 import Link from "next/link";
+import { TileBoard } from "@/components/TileBoard";
 import { prisma } from "@/lib/db/client";
 import { formatBangkok } from "@/lib/format";
 import { SLA_LABELS } from "@/lib/incidents/labels";
 import { slaState } from "@/lib/incidents/sla";
 import { STATUS_LABELS } from "@/lib/incidents/service";
+import { can } from "@/lib/auth/authorize";
+import { visibleModules, type ModuleId } from "@/lib/modules/registry";
 import { loadSummary } from "@/lib/reporting/incident-summary";
 import { getServices } from "@/lib/server/context";
 import { requirePageSession } from "@/lib/server/session";
 import { getSourceOverview } from "@/lib/sources";
+import { replicaDetail, replicaView } from "@/lib/replica/status";
+import { evaluatePairs } from "@/lib/db-replica/report";
+import { loadServerStatuses, loadTableComparisons } from "@/lib/replica/server-status";
+import { readFilesStatus } from "@/lib/backup-files/exchange";
+import { evaluateFilesStatus } from "@/lib/backup-files/status";
 import {
   backupsTriage,
+  dbReplicaTriage,
   duoTriage,
+  gdccFilesTriage,
   incidentsTriage,
   notificationsTriage,
   portsTriage,
+  replicasTriage,
+  sortBoard,
   sourcesTriage,
-  TRIAGE_LABELS,
   wafTriage,
   type Triage,
 } from "@/lib/ui/triage";
 
-function Tile({ href, name, triage }: { href: string; name: string; triage: Triage }) {
-  return (
-    <li className={`tile ${triage.level}`}>
-      <Link href={href}>{name}</Link>
-      <span className="level">{TRIAGE_LABELS[triage.level]}</span>
-      <span className="why">{triage.text}</span>
-    </li>
-  );
-}
-
 export default async function OverviewPage() {
   const session = await requirePageSession("incident.read");
-  const { config, incidents, notifier, backups, ports, waf, duo } = getServices();
+  const { config, incidents, notifier, backups, ports, waf, duo, modules, replicas } = getServices();
   const now = new Date();
   const [portSnap, wafSummary, duoStatus] = await Promise.all([
     ports.getSnapshot(session.user),
@@ -46,41 +47,60 @@ export default async function OverviewPage() {
     notifier.openFailures(),
     backups.listBackupStatus(session.user),
   ]);
+  // GDCC replica checks (ADR 0009, ADR 0010) are written by the worker; old or missing checks show as unknown.
+  const replicaStates = await Promise.all(
+    replicas.map(async (r) => {
+      const view = replicaView(r.configured ? await r.store.latest() : null, r.configured, now);
+      return { subject: r.subject, state: view.state, detail: replicaDetail(view.check, view.state) };
+    }),
+  );
+  // HOSxP backup files on GDCC (ADR 0011): read-only status report; missing or old shows as unknown.
+  const gdccFiles = evaluateFilesStatus(config.gdccFiles ? await readFilesStatus(config.gdccFiles.statusPath) : null, now);
+  const gdccTriage = gdccFilesTriage({ configured: Boolean(config.gdccFiles), ...gdccFiles });
   const backupProblems = backupStatus.filter((b) => b.health !== "ok");
   const unverified = backupStatus.filter((b) => b.recovery !== "verified").length;
   const summary = await loadSummary(prisma, sources.sources, now);
   const attention = open.filter((i) => ["breached", "due_soon"].includes(slaState(i, now)));
   const unhealthy = sources.sources.filter((s) => s.status !== "healthy");
 
-  const board: { href: string; name: string; triage: Triage }[] = [
-    { href: "/incidents", name: "Incident", triage: incidentsTriage({ open: summary.open, attention: attention.length }) },
+  // One tile per enabled module the role may open (ADR 0014), plus notifications from the core.
+  const triageFor: Partial<Record<ModuleId, Triage>> = {
+    incidents: incidentsTriage({ open: summary.open, attention: attention.length }),
+    "log-sources": sourcesTriage({ connectorFresh: sources.connector.status === "fresh", statuses: sources.sources.map((s) => s.status) }),
+    // Tracked backup jobs only, and only when there are any: the GDCC files and replica have their own tiles.
+    ...(backupStatus.length > 0 ? { "cloud-backup": backupsTriage({ healths: backupStatus.map((b) => b.health), unverified }) } : {}),
+    "db-replica": dbReplicaTriage(
+      evaluatePairs(await getServices().replicaReports.all(), now),
+      (await loadServerStatuses(now)).map((s) => ({ name: s.name, state: s.view.state })),
+      (await loadTableComparisons(now)).flatMap((c) => c.tables.map((t) => ({ table: t.table, state: t.state }))),
+    ),
+    "port-exposure": portsTriage({ scanStatus: portSnap.scan.status, openExposures: openExposures.length }),
+    "cloud-waf": wafTriage({ status: wafSummary.status }),
+    duo: duoTriage({ state: duoStatus.state as Parameters<typeof duoTriage>[0]["state"] }),
+  };
+  const shown = visibleModules(session.user.role, await modules.settings()).filter((m) => can(session.user, m.routePermission));
+  const board: { href: string; name: string; triage: Triage; group?: string }[] = [
+    ...shown.flatMap((m) => {
+      const triage = triageFor[m.id];
+      const tiles: { href: string; name: string; triage: Triage; group?: string }[] = triage ? [{ href: m.href, name: m.name, triage }] : [];
+      // The replica checks belong to the Backup module (its worker cycle and page tab).
+      if (m.id === "cloud-backup")
+        tiles.push({ href: "/backups/files", name: "HOSxP Backup >> GDCC", triage: gdccTriage, group: "gdcc" }, { href: "/backups?tab=replica", name: "HOSxP Replicate >> GDCC", triage: replicasTriage(replicaStates), group: "gdcc" });
+      return tiles;
+    }),
     {
-      href: "/sources",
-      name: "แหล่ง Log",
-      triage: sourcesTriage({ connectorFresh: sources.connector.status === "fresh", statuses: sources.sources.map((s) => s.status) }),
-    },
-    { href: "/backups", name: "Backup", triage: backupsTriage({ healths: backupStatus.map((b) => b.health), unverified }) },
-    { href: "/port-monitor", name: "พอร์ตเปิดสู่ภายนอก", triage: portsTriage({ scanStatus: portSnap.scan.status, openExposures: openExposures.length }) },
-    { href: "/web-application-firewall", name: "WAF", triage: wafTriage({ status: wafSummary.status }) },
-    { href: "/duo", name: "Duo", triage: duoTriage({ state: duoStatus.state as Parameters<typeof duoTriage>[0]["state"] }) },
-    {
-      href: "/incidents",
+      href: can(session.user, "config.manage") ? "/settings/notifications" : "/incidents",
       name: "การแจ้งเตือน",
       triage: notificationsTriage({ channels: notifier.channelsConfigured.length, failures: failures.length }),
     },
   ];
-  const order = { act: 0, check: 1, unknown: 2, ok: 3 } as const;
-  board.sort((a, b) => order[a.triage.level] - order[b.triage.level]);
+  const sorted = sortBoard(board);
 
   return (
     <>
       <h1>ภาพรวม</h1>
-      <p className="lead">ข้อมูล ณ {formatBangkok(now)} เรียงจากเรื่องที่ต้องดำเนินการก่อน ด้านที่ไม่ทราบสถานะแสดงเป็นลายเส้น เพราะข้อมูลขาดหายไม่ได้แปลว่าปกติ</p>
-      <ul className="board" aria-label="สถานะแต่ละด้าน">
-        {board.map((tile) => (
-          <Tile key={tile.name} {...tile} />
-        ))}
-      </ul>
+      <p className="lead">ข้อมูล ณ {formatBangkok(now)} เรียงจากเรื่องที่ต้องดำเนินการก่อน ด้านที่ไม่ทราบสถานะแสดงเป็นลายเส้น เพราะข้อมูลขาดหายไม่ได้แปลว่าปกติ ลากไทล์เพื่อจัดลำดับเองได้</p>
+      <TileBoard tiles={sorted.map(({ href, name, triage }) => ({ href, name, triage }))} />
 
       <div className="split">
         <div className="card table-wrap">
@@ -158,6 +178,10 @@ export default async function OverviewPage() {
             </ul>
           )}
           {unverified > 0 && <p className="state-warn">ยังไม่ยืนยันการกู้คืน {unverified} งาน</p>}
+          <p className={gdccTriage.level === "ok" ? "state-ok" : gdccTriage.level === "act" ? "state-bad" : "state-warn"}>
+            ไฟล์ HOSxP ที่ GDCC: {gdccTriage.text}
+            {gdccFiles.generatedAt && <span className="muted"> (รายงานเมื่อ {formatBangkok(gdccFiles.generatedAt)})</span>}
+          </p>
           <Link href="/backups">ดูทั้งหมด</Link>
         </div>
 

@@ -1,19 +1,21 @@
+import { ModuleHeader } from "@/components/ModuleHeader";
+import { getModule } from "@/lib/modules/registry";
 import { formatBangkok } from "@/lib/format";
 import { prisma } from "@/lib/db/client";
 import { getServices } from "@/lib/server/context";
-import { requirePageSession } from "@/lib/server/session";
+import { requireModulePage } from "@/lib/server/session";
 import { getSourceOverview } from "@/lib/sources";
 
 const STATUS_LABEL = { healthy: "ปกติ", stale: "ขาดหาย", unknown: "ไม่ทราบสถานะ" } as const;
 const STATUS_CLASS = { healthy: "state-ok", stale: "state-bad", unknown: "state-warn" } as const;
 
 export default async function SourcesPage() {
-  const session = await requirePageSession("source.read");
+  const session = await requireModulePage("log-sources");
   const { config } = getServices();
   const overview = await getSourceOverview(prisma, session.user, config.wazuh.pollIntervalSeconds);
   return (
     <>
-      <h1>สุขภาพแหล่ง Log</h1>
+      <ModuleHeader name={getModule("log-sources").name} />
       <div className="card">
         <strong>การดึงข้อมูลจาก Wazuh: </strong>
         <span className={overview.connector.status === "fresh" ? "state-ok" : "state-bad"}>{overview.connector.reason}</span>

@@ -47,6 +47,16 @@ describe("replica monitor", () => {
     expect((await m.check()).finding).not.toBeNull();
   });
 
+  it("keeps the last known binlog position and its time when a check cannot read one", async () => {
+    const positioned = { ...ok, Master_Log_File: "mysql-bin.001254", Read_Master_Log_Pos: 10, Relay_Master_Log_File: "mysql-bin.001254", Exec_Master_Log_Pos: 10 };
+    const { m } = monitor([positioned, new Error("connect ECONNREFUSED")]);
+    const first = (await m.check()).check;
+    expect(first.binlog?.readFile).toBe("mysql-bin.001254");
+    expect(first.binlogAt).toEqual(NOW);
+    const second = (await m.check()).check;
+    expect(second).toMatchObject({ state: "unavailable", binlog: first.binlog, binlogAt: NOW });
+  });
+
   it("names the HOSxP replica in its finding", async () => {
     const { m } = monitor([broken, broken], HOSXP_REPLICA);
     await m.check();
@@ -62,5 +72,21 @@ describe("replicaTargets", () => {
       { ...PORTAL_REPLICA, connection: "portal" },
       { ...HOSXP_REPLICA, connection: "hosxp" },
     ]);
+  });
+
+  it("leaves out the Portal replica when its check is turned off", () => {
+    expect(replicaTargets({ portalConnection: null, hosxpConnection: "hosxp" })).toEqual([{ ...HOSXP_REPLICA, connection: "hosxp" }]);
+    expect(replicaTargets({ portalConnection: null })).toEqual([]);
+  });
+});
+
+describe("replica titles", () => {
+  it("names a server added in settings by its own name, without GDCC", async () => {
+    const broken = { Slave_IO_Running: "No", Slave_SQL_Running: "Yes", Seconds_Behind_Master: null };
+    const store = new InMemoryReplicaStore();
+    const m = createReplicaMonitor({ target: { source: "replica-server:abc", subject: "replica .252", where: "replica .252" }, fetchStatus: async () => broken, store });
+    await m.check();
+    const { finding } = await m.check();
+    expect(finding).toMatchObject({ sourceName: "replica-server:abc", title: "replica replica .252 หยุดทำงาน" });
   });
 });
