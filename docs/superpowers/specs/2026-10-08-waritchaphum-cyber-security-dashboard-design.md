@@ -61,7 +61,7 @@ Cloudflare Free / Duo / GDCC Backup / External Scan ------+
 - The Portal reads Wazuh by querying the Wazuh Indexer with a read-only Wazuh Service Account (ADR 0006); Wazuh does not call the Portal.
 - Sophos sends TLS Syslog only to the Log Relay; the relay allowlists authorized source addresses and retains a bounded buffer for Wazuh maintenance or outage.
 - Portal connectors use dedicated read-only service accounts. Credentials are stored in a secrets mechanism, are rotatable, and are never embedded in source code, export files, URLs, or notifications.
-- The Portal begins with local accounts and MFA for Security Administrators and Security Operators. It has a defined identity transition to AD/LDAP once stable.
+- The Portal begins with local accounts and MFA for Security Administrators and Security Operators. It has a defined identity transition to AD/LDAP once stable, and supports Provider ID Login for linked Portal Users with Portal MFA, keeping local accounts as break-glass through the Membership Portal ([ADR 0012](../../adr/0012-sign-in-with-provider-id-through-membership-portal.md)).
 - Executive Viewer is read-only and sees a redacted summary with no internal IP addresses, usernames, raw logs, detailed vulnerabilities, or patient data.
 
 ## Data policy and retention
@@ -139,6 +139,10 @@ The Portal reads backup evidence: latest success/failure, success timestamp, dat
 Future Backup File Management supports requests to find, archive, retain, and destroy backup files. A Backup Lifecycle Request requires a Backup Operator proposal, Security Administrator approval, a Backup Deletion Hold, execution evidence, and an audit trail. The Portal never provides an immediate-delete operation or a production restore operation.
 
 All backup artifacts are encrypted before GDCC storage where the backup system supports it. Encryption-key recovery uses a Secrets Vault with Dual-Control Key Recovery by at least two responsible people.
+
+Automatic upload of HOSxP daily backup files and of the project's own systems to GDCC, capacity-based pruning of the oldest unprotected backups, and the cloud backup logs and dashboard are designed in [the cloud backup design](./2026-11-10-cloud-backup-design.md) and [ADR 0009](../../adr/0009-gdcc-cloud-backup-with-capacity-pruning.md).
+
+On 2026-11-24 the Portal was reorganised as the Waritchaphum Security Dashboard: a core platform that owns all settings, with feature areas as modules, sign-in through Provider ID and ThaID, and a MariaDB Replica module. See [the modules design](./2026-11-24-security-dashboard-modules-design.md).
 
 ### Recovery objectives
 

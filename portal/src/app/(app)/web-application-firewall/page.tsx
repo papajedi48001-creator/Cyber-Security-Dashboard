@@ -1,6 +1,10 @@
+import { StatGrid } from "@/components/Board";
+import { figure, unknownStat } from "@/lib/ui/stat";
+import { ModuleHeader } from "@/components/ModuleHeader";
+import { getModule } from "@/lib/modules/registry";
 import { formatBangkok } from "@/lib/format";
 import { getServices } from "@/lib/server/context";
-import { requirePageSession } from "@/lib/server/session";
+import { requireModulePage } from "@/lib/server/session";
 
 const STATUS_CLASS = { fresh: "state-ok", stale: "state-warn", error: "state-bad", unavailable: "state-bad" } as const;
 
@@ -21,13 +25,24 @@ function Top({ title, rows }: { title: string; rows: { label: string; count: num
 }
 
 export default async function WafPage() {
-  const session = await requirePageSession("evidence.read");
+  const session = await requireModulePage("cloud-waf");
   const s = await getServices().waf.getSampledWafSummary(session.user);
   const max = Math.max(1, ...s.trend.map((t) => t.count));
+  const fresh = s.status === "fresh";
+  const topAction = [...s.actions].sort((a, b) => b.count - a.count)[0];
+  const topCountry = [...s.countries].sort((a, b) => b.count - a.count)[0];
 
   return (
     <>
-      <h1>Cloudflare WAF (ข้อมูลสุ่มตัวอย่าง)</h1>
+      <ModuleHeader name={getModule("cloud-waf").name} lead="สรุปการป้องกันเว็บไซต์จาก Cloudflare แบบสุ่มตัวอย่าง ข้อมูลที่ไม่เป็นปัจจุบันแสดงเป็นไม่ทราบสถานะ" />
+      <StatGrid
+        stats={[
+          { label: "สถานะข้อมูล", stat: fresh ? { value: "ปัจจุบัน", note: `ดึงเมื่อ ${formatBangkok(s.fetchedAt)}`, tone: "ok", fraction: 1 } : unknownStat(s.reason) },
+          { label: "เหตุการณ์ 24 ชม.", stat: figure({ value: s.total?.toLocaleString("th-TH") ?? "-", note: "จากข้อมูลสุ่มตัวอย่าง", unknown: !fresh || s.total === null }) },
+          { label: "การกระทำที่พบมากสุด", stat: figure({ value: topAction?.action ?? "-", note: topAction ? `${topAction.count.toLocaleString("th-TH")} ครั้ง` : "ไม่มีเหตุการณ์", unknown: !fresh }) },
+          { label: "ประเทศต้นทางมากสุด", stat: figure({ value: topCountry?.country ?? "-", note: topCountry ? `${topCountry.count.toLocaleString("th-TH")} ครั้ง` : "ไม่มีเหตุการณ์", unknown: !fresh }) },
+        ]}
+      />
       <p className="card state-warn" role="note">
         Cloudflare แผน Free ให้ข้อมูลเหตุการณ์แบบสุ่มตัวอย่าง (sampled) ใช้ดูแนวโน้มและคัดแยกความผิดปกติเท่านั้น ไม่ใช่บันทึกคำขอเว็บครบทุกครั้ง
         และไม่ใช้เป็นหลักฐานว่าไม่มีการโจมตี

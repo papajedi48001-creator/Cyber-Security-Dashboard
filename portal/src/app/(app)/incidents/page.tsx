@@ -1,3 +1,7 @@
+import { StatGrid } from "@/components/Board";
+import { ModuleHeader } from "@/components/ModuleHeader";
+import { figure, issues } from "@/lib/ui/stat";
+import { getModule } from "@/lib/modules/registry";
 import Link from "next/link";
 import { can } from "@/lib/auth/authorize";
 import { formatBangkok } from "@/lib/format";
@@ -5,7 +9,7 @@ import { SLA_LABELS } from "@/lib/incidents/labels";
 import { slaState } from "@/lib/incidents/sla";
 import { STATUS_LABELS, type IncidentFilter } from "@/lib/incidents/service";
 import { getServices } from "@/lib/server/context";
-import { requirePageSession } from "@/lib/server/session";
+import { requireModulePage } from "@/lib/server/session";
 import { CATEGORY_LABELS, suggestedSeverity, type Category } from "@/lib/wazuh/normalize-alert";
 import { createIncidentAction, promoteAlertAction } from "./actions";
 
@@ -16,7 +20,7 @@ const VIEWS: { value: NonNullable<IncidentFilter["view"]>; label: string }[] = [
 ];
 
 export default async function IncidentsPage({ searchParams }: { searchParams: Promise<{ view?: string; error?: string }> }) {
-  const session = await requirePageSession("incident.read");
+  const session = await requireModulePage("incidents");
   const params = await searchParams;
   const view = VIEWS.find((v) => v.value === params.view)?.value ?? "open";
   const { incidents, notifier } = getServices();
@@ -27,10 +31,23 @@ export default async function IncidentsPage({ searchParams }: { searchParams: Pr
   ]);
   const now = new Date();
   const writable = can(session.user, "incident.write");
+  const open = view === "open" ? list : await incidents.listIncidents(session.user, { view: "open" });
+  const attention = open.filter((i) => ["breached", "due_soon"].includes(slaState(i, now))).length;
+  const channels = notifier.channelsConfigured.length;
   return (
     <>
-      <h1>Incident</h1>
-      <p className="lead">Security Incident ที่ต้องมีผู้รับผิดชอบ และ Security Event จาก Wazuh ที่รอคัดกรอง</p>
+      <ModuleHeader name={getModule("incidents").name} asOf={now} lead="Security Incident ที่ต้องมีผู้รับผิดชอบ และ Security Event จาก Wazuh ที่รอคัดกรอง" />
+      <StatGrid
+        stats={[
+          { label: "ยังไม่ปิด", stat: issues({ count: open.length, note: open.length ? "incident ที่ต้องมีผู้รับผิดชอบ" : "ไม่มี incident ค้าง", tone: open.some((i) => i.severity === "P1") ? "bad" : "warn" }) },
+          { label: "ใกล้ครบหรือเกิน SLA", stat: issues({ count: attention, note: attention ? "รับทราบให้ทันกำหนด" : "ทุกรายการอยู่ในกำหนด", tone: "bad" }) },
+          { label: "Event รอคัดกรอง", stat: figure({ value: String(events.length), note: "Alert ต่ำกว่า P2 จาก Wazuh" }) },
+          {
+            label: "การแจ้งเตือน",
+            stat: channels === 0 ? { value: "ไม่ได้ตั้งค่า", note: "ระบบจะไม่ส่งแจ้งเตือน", tone: "bad", fraction: 0.15 } : issues({ count: failures.length, note: failures.length ? "ส่งไม่สำเร็จ" : `ส่งได้ปกติ ${channels} ช่องทาง`, tone: "bad" }),
+          },
+        ]}
+      />
       {params.error && <p className="error" role="alert">{params.error}</p>}
       {notifier.channelsConfigured.length === 0 && (
         <p className="card state-bad" role="alert">

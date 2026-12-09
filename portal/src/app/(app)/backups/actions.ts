@@ -17,11 +17,11 @@ async function run(form: FormData, permission: Permission, work: (user: ValidSes
   try {
     notice = (await work(session.user, newCorrelationId())) ?? "บันทึกแล้ว";
   } catch (error) {
-    if (error instanceof Error && error.name === "BackupValidationError") redirect(`/backups?error=${encodeURIComponent(error.message)}`);
+    if (error instanceof Error && error.name === "BackupValidationError") redirect(`/backups?tab=record&error=${encodeURIComponent(error.message)}`);
     throw error;
   }
   revalidatePath("/backups");
-  redirect(`/backups?notice=${encodeURIComponent(notice)}`);
+  redirect(`/backups?tab=record&notice=${encodeURIComponent(notice)}`);
 }
 
 export async function recordEvidenceAction(form: FormData) {

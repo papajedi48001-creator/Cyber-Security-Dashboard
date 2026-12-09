@@ -8,6 +8,14 @@ import { safeError } from "../notifications/delivery";
 import type { SilentSource } from "../source-health";
 import type { PollResult } from "../wazuh/poller";
 
+export interface ReplicaCheckTarget {
+  source: string;
+  check: () => Promise<{
+    check: { state: string; lagSeconds: number | null; consecutiveFailures: number };
+    finding: Parameters<IncidentService["raiseFindings"]>[1][number] | null;
+  }>;
+}
+
 export type WorkerLog = (event: string, detail: Record<string, unknown>) => void;
 
 export interface WorkerDeps {
@@ -21,13 +29,11 @@ export interface WorkerDeps {
   /** HOSxP backup files on GDCC: send held destroy requests, record outcomes (optional, ADR 0011). */
   syncBackupFiles?: (correlationId: string) => Promise<Record<string, unknown>>;
   /** GDCC replica checks, one per replication connection (optional, ADR 0009 and 0010). */
-  checkReplicas?: {
-    source: string;
-    check: () => Promise<{
-      check: { state: string; lagSeconds: number | null; consecutiveFailures: number };
-      finding: Parameters<IncidentService["raiseFindings"]>[1][number] | null;
-    }>;
-  }[];
+  checkReplicas?: ReplicaCheckTarget[];
+  /** Replica servers added in System Settings (ADR 0018), read fresh on every run. */
+  checkReplicaServers?: () => Promise<ReplicaCheckTarget[]>;
+  /** Due master/replica table comparisons (ADR 0019); returns counts per pair, never row data. */
+  compareTables?: (correlationId: string) => Promise<Record<string, unknown>>;
   silentSources: () => Promise<SilentSource[]>;
   log: WorkerLog;
   newCorrelationId: () => string;
@@ -86,10 +92,21 @@ export function createWorkerCycles(deps: WorkerDeps) {
       return deps.syncBackupFiles(correlationId);
     }),
 
-    replica: guarded("replica", async (correlationId) => {
-      if (!deps.checkReplicas?.length) return { status: "not_configured" };
+    replica: guarded("replica", async (correlationId) => checkAll(deps.checkReplicas ?? [], correlationId)),
+
+    tableCompare: guarded("table_compare", async (correlationId) =>
+      deps.compareTables ? deps.compareTables(correlationId) : { status: "not_configured" },
+    ),
+
+    replicaServers: guarded("replica_servers", async (correlationId) =>
+      checkAll(deps.checkReplicaServers ? await deps.checkReplicaServers() : [], correlationId),
+    ),
+  };
+
+  async function checkAll(targets: ReplicaCheckTarget[], correlationId: string): Promise<Record<string, unknown>> {
+      if (!targets.length) return { status: "not_configured" };
       const replicas = [];
-      for (const target of deps.checkReplicas) {
+      for (const target of targets) {
         const { check, finding } = await target.check();
         const raised = finding ? await deps.incidents.raiseFindings("system:replica-monitor", [finding], correlationId) : [];
         replicas.push({
@@ -101,6 +118,5 @@ export function createWorkerCycles(deps: WorkerDeps) {
         });
       }
       return { replicas };
-    }),
-  };
+  }
 }

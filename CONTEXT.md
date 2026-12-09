@@ -189,8 +189,24 @@ MariaDB instance หรือ service ที่จัดสรรเฉพาะ
 _Avoid_: ฐานข้อมูล HOSxP ร่วม, Wazuh Indexer
 
 **Portal Identity Transition**:
-การใช้ Local Account พร้อม MFA สำหรับ Security Administrator และ Security Operator ในระยะแรก แล้วเปลี่ยนการยืนยันตัวตนของ Portal ไปใช้ AD/LDAP เมื่อระบบเสถียร
+การใช้ Local Account พร้อม MFA สำหรับ Security Administrator และ Security Operator ในระยะแรก แล้วเปลี่ยนการยืนยันตัวตนของ Portal ไปใช้ AD/LDAP เมื่อระบบเสถียร และรองรับ Provider ID Login เพิ่มเติม (ADR 0012) โดยยังคง Local Account ไว้เป็นทางสำรอง
 _Avoid_: Local Account ถาวร, บัญชีร่วม, การเปิดใช้โดยไม่มี MFA
+
+**Membership Portal**:
+ระบบสมาชิกเครือข่ายของโรงพยาบาล (`radius-server`) ที่ให้บุคลากร login ด้วย Provider ID ของ สธ. และเป็น OpenID Provider ให้ระบบอื่นของโรงพยาบาล ไม่ใช่ Security Operations Portal
+_Avoid_: Portal (เมื่อหมายถึงระบบนี้), Health ID โดยตรง
+
+**Provider ID Login**:
+การเข้า Security Operations Portal ด้วย Provider ID ผ่าน Membership Portal ใช้ได้เฉพาะผู้ใช้ที่มี Provider ID Link ถาม TOTP ของ Portal ต่อเว้นแต่ Security Administrator ปิดไว้ในหน้าตั้งค่า โดย Local Account ยังเป็นทางสำรอง (ADR 0012, ADR 0020)
+_Avoid_: SSO ที่สร้างบัญชีอัตโนมัติ, การเข้าสู่ระบบด้วยเลขประจำตัวประชาชน
+
+**Access Request**:
+คำขอเข้าใช้ Portal ที่เกิดเมื่อมีคนเข้าด้วย Provider ID ครั้งแรกโดยยังไม่มี Provider ID Link เก็บชื่อและชื่อผู้ใช้จาก Membership Portal รอ Security Administrator อนุมัติพร้อมเลือกบทบาท (สร้าง Portal User และ Provider ID Link) หรือปฏิเสธ (ADR 0020)
+_Avoid_: การสมัครที่ได้สิทธิ์ทันที, บัญชีอัตโนมัติ
+
+**Provider ID Link**:
+การผูกตัวตนจาก Membership Portal (issuer และรหัสสมาชิก) กับ Portal User หนึ่งคน ผู้ใช้ผูกเองหลัง login ด้วย Local Account และ MFA ส่วน Security Administrator ยกเลิกได้ บทบาทยังมาจาก Portal เท่านั้น
+_Avoid_: การผูกด้วยชื่อหรืออีเมล, เลขบัตรประชาชน, hash_cid, การเก็บ token หรือโปรไฟล์ดิบ
 
 **Wazuh Service Account**:
 บัญชีเฉพาะของ Portal ที่มีสิทธิ์อ่าน alert index ใน Wazuh Indexer เท่านั้น หมุนเวียน credential ได้ และบันทึกการใช้งานได้
@@ -211,6 +227,38 @@ _Avoid_: Backup File, ที่เก็บ backup
 **Approved Exposure**:
 รายการพอร์ตหรือบริการที่อนุญาตให้เข้าถึงจาก Internet โดยมีผู้รับผิดชอบ เหตุผล และวันหมดอายุ เมื่อหมดอายุต้องกลับมาทบทวน
 _Avoid_: Allowlist ถาวร
+
+**Waritchaphum Security Dashboard**:
+ชื่อผลิตภัณฑ์ที่ผู้ใช้เห็นของ Security Operations Portal ในเอกสารและโค้ดยังเรียกว่า Portal (ADR 0014)
+_Avoid_: Security Operations Dashboard
+
+**Module**:
+ส่วนงานหนึ่งของ Portal เช่น Cloud Backup หรือ MariaDB Replica ที่ประกาศการเชื่อมต่อที่ใช้ สิทธิ์ของแต่ละบทบาท และสรุปสถานะ เปิดหรือปิดได้จาก System Settings
+_Avoid_: แอป, ระบบย่อย
+
+**Core Module**:
+Module ที่ Module อื่นพึ่งพาจึงปิดไม่ได้ ได้แก่ Security Incident, Asset Register และรายงานผู้บริหาร
+_Avoid_: Module บังคับ
+
+**System Settings**:
+ค่าที่ทุก Module ใช้ร่วมกันและแก้ได้เฉพาะ Security Administrator ได้แก่ Module การเข้าสู่ระบบ ผู้ใช้และสิทธิ์ การแจ้งเตือน การเชื่อมต่อ และบันทึกการใช้งาน
+_Avoid_: ค่าของแต่ละหน้า
+
+**Sign-in Provider**:
+ผู้ให้บริการยืนยันตัวตนภายนอกที่ Portal รับ ได้แก่ Provider ID และ ThaID ยืนยันตัวตนสำเร็จยังต้องมีชื่อในรายชื่อผู้มีสิทธิ์จึงเข้าได้ (ADR 0015)
+_Avoid_: SSO ที่ใครก็เข้าได้
+
+**Break-Glass Account**:
+บัญชีผู้ดูแลภายในหนึ่งบัญชีที่ใช้รหัสผ่านและ MFA สำหรับการตั้งค่าครั้งแรกหรือเมื่อ Sign-in Provider ใช้ไม่ได้ ทุกครั้งที่ใช้จะแจ้งผู้ดูแลทุกคน
+_Avoid_: บัญชี admin ประจำวัน
+
+**Replica Pair**:
+คู่ฐานข้อมูล MariaDB master กับ replica ที่ Module MariaDB Replica เฝ้าดู พร้อมตัวกรองฐานที่ทำสำเนา (ADR 0016)
+_Avoid_: Backup, ฐานสำรอง
+
+**Replica Status Report**:
+รายงาน `db-replica-report/v1` จาก Replica Reporter บนเครื่องฐานข้อมูล มีเฉพาะสถานะการทำสำเนา ขนาดและจำนวนตารางของแต่ละฐาน ไม่มีข้อมูลในตาราง
+_Avoid_: Database dump
 
 ## Deprecated terms
 

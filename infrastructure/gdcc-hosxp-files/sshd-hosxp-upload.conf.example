@@ -16,3 +16,12 @@ Match User portal-ops
     AllowTcpForwarding no
     PermitTTY no
     X11Forwarding no
+
+# Read-only download of backup ZIPs (ADR 0017), added by restore-account-setup.sh.
+# /srv/secure/hosxp-backups is root:hosxp-restore 750; stored files are 0640.
+Match User hosxp-restore
+    ForceCommand internal-sftp -R
+    ChrootDirectory /srv/secure/hosxp-backups
+    AllowTcpForwarding no
+    PermitTTY no
+    X11Forwarding no

@@ -121,6 +121,18 @@ export function createBackupService({ store, audit, clock = () => new Date() }: 
       );
     },
 
+    /** Upload history for the Backup module: the latest evidence of each job (or one job), newest first. */
+    async uploadHistory(actor: Principal, jobName?: string, limit = 100) {
+      requirePermission(actor, "evidence.read");
+      const jobs = (await store.listJobs()).filter((j) => !jobName || j.name === jobName);
+      const rows = (
+        await Promise.all(
+          jobs.map(async (j) => (await store.recentEvidence(j.id, EVIDENCE_WINDOW)).map((e) => ({ ...e, jobName: j.name }))),
+        )
+      ).flat();
+      return rows.sort((a, b) => b.completedAt.getTime() - a.completedAt.getTime()).slice(0, limit);
+    },
+
     /** Counts only, for the executive summary. */
     async backupSummary(actor: Principal) {
       requirePermission(actor, "executive.read");

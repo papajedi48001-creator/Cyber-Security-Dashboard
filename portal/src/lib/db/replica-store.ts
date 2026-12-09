@@ -8,12 +8,24 @@ export class PrismaReplicaStore implements ReplicaStore {
   async latest(): Promise<ReplicaCheck | null> {
     const row = await this.db.replicaCheck.findUnique({ where: { name: this.name } });
     if (!row) return null;
-    const { name: _name, state, ...rest } = row;
-    return { ...rest, state: state as ReplicaState };
+    const { name: _name, state, binlogReadFile, binlogReadPos, binlogExecFile, binlogExecPos, ...rest } = row;
+    const binlog =
+      binlogReadFile && binlogExecFile && binlogReadPos !== null && binlogExecPos !== null
+        ? { readFile: binlogReadFile, readPos: Number(binlogReadPos), execFile: binlogExecFile, execPos: Number(binlogExecPos) }
+        : null;
+    return { ...rest, binlog, state: state as ReplicaState };
   }
 
   async save(check: ReplicaCheck): Promise<void> {
-    const data = { ...check, error: check.error?.slice(0, 255) ?? null };
+    const { binlog, ...fields } = check;
+    const data = {
+      ...fields,
+      error: check.error?.slice(0, 255) ?? null,
+      binlogReadFile: binlog?.readFile.slice(0, 64) ?? null,
+      binlogReadPos: binlog ? BigInt(binlog.readPos) : null,
+      binlogExecFile: binlog?.execFile.slice(0, 64) ?? null,
+      binlogExecPos: binlog ? BigInt(binlog.execPos) : null,
+    };
     await this.db.replicaCheck.upsert({ where: { name: this.name }, create: { name: this.name, ...data }, update: data });
   }
 }
@@ -37,4 +49,21 @@ export function replicaStatusReader(url: string) {
       throw error;
     }
   };
+}
+
+/**
+ * One read of SHOW ALL REPLICAS STATUS for a replica server added in settings (ADR 0018): connects,
+ * reads, and always disconnects, so a removed or changed server leaves no open connection.
+ */
+export async function readReplicaStatusOnce(url: string, connection: string): Promise<Record<string, unknown> | null> {
+  const withTimeout = new URL(url);
+  withTimeout.searchParams.set("connect_timeout", "5");
+  withTimeout.searchParams.set("connection_limit", "1");
+  const client = new PrismaClient({ datasourceUrl: withTimeout.toString() });
+  try {
+    const rows = await client.$queryRaw<Record<string, unknown>[]>`SHOW ALL REPLICAS STATUS`;
+    return selectReplicaRow(rows, connection);
+  } finally {
+    await client.$disconnect().catch(() => undefined);
+  }
 }

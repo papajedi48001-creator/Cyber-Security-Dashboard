@@ -1,25 +1,42 @@
+import { StatGrid } from "@/components/Board";
+import { issues, ratio } from "@/lib/ui/stat";
+import { ModuleHeader } from "@/components/ModuleHeader";
+import { getModule } from "@/lib/modules/registry";
 import { prisma } from "@/lib/db/client";
 import { formatBangkok } from "@/lib/format";
 import { getExecutiveSummary } from "@/lib/reporting/executive-summary";
 import { getServices } from "@/lib/server/context";
-import { requirePageSession } from "@/lib/server/session";
+import { requireModulePage } from "@/lib/server/session";
 
 const SEVERITY_NAMES = { P1: "วิกฤต", P2: "สูง", P3: "ปานกลาง", P4: "ต่ำ" } as const;
 const STATE_TEXT = { fresh: "เป็นปัจจุบัน", stale: "ไม่เป็นปัจจุบัน", error: "ดึงข้อมูลไม่สำเร็จ", unavailable: "ยังไม่มีข้อมูล", missing: "ยังไม่มีข้อมูล" };
 
 // Built from a server-side, count-only view model: nothing restricted reaches this page.
 export default async function ExecutivePage() {
-  const session = await requirePageSession("executive.read");
+  const session = await requireModulePage("executive");
   const services = getServices();
   const s = await getExecutiveSummary(session.user, { db: prisma, pollIntervalSeconds: services.config.wazuh.pollIntervalSeconds, services });
+  const openTotal = s.incidents.open.P1 + s.incidents.open.P2 + s.incidents.open.P3 + s.incidents.open.P4;
+  const openedTotal = s.incidents.openedThisPeriod.P1 + s.incidents.openedThisPeriod.P2 + s.incidents.openedThisPeriod.P3 + s.incidents.openedThisPeriod.P4;
   const sources = s.monitoring.sourcesHealthy + s.monitoring.sourcesStale + s.monitoring.sourcesUnknown;
 
   return (
     <>
-      <h1>รายงานผู้บริหาร</h1>
-      <p className="lead">
-        ตั้งแต่ {formatBangkok(s.period.start)} ถึง {formatBangkok(s.period.end)}
-      </p>
+      <ModuleHeader name={getModule("executive").name} crumb="รายงาน" asOf={s.period.end} lead={`ตั้งแต่ ${formatBangkok(s.period.start)} ถึง ${formatBangkok(s.period.end)}`} />
+      <StatGrid
+        stats={[
+          { label: "Incident ยังไม่ปิด", stat: issues({ count: openTotal, note: `เกิดขึ้นเดือนนี้ ${openedTotal} · ปิดแล้ว ${s.incidents.closedThisPeriod}`, tone: s.incidents.open.P1 > 0 ? "bad" : "warn" }) },
+          {
+            label: "รับทราบทันกำหนด",
+            stat:
+              s.incidents.acknowledgedOnTimePercent === null
+                ? { value: "-", note: "ยังไม่มีรายการที่ถึงกำหนด", tone: "unknown", fraction: 0 }
+                : { value: `${s.incidents.acknowledgedOnTimePercent}%`, note: s.incidents.acknowledgementsBreached ? `เกินกำหนด ${s.incidents.acknowledgementsBreached} รายการ` : "ทุกรายการทันกำหนด", tone: s.incidents.acknowledgementsBreached ? "warn" : "ok", fraction: s.incidents.acknowledgedOnTimePercent / 100 },
+          },
+          { label: "Backup ยืนยันกู้คืนได้", stat: ratio({ ok: s.backups.recoveryVerified, total: s.backups.jobs, note: s.backups.needsAttention ? `ต้องตรวจสอบ ${s.backups.needsAttention} งาน` : "งาน backup ที่ติดตาม" }) },
+          { label: "พอร์ตไม่ได้รับอนุมัติ", stat: issues({ count: s.ports.unapprovedExposures, note: s.ports.scanStatus === "fresh" ? `ความเสี่ยงสูง ${s.ports.highRiskExposures}` : "ผลสแกนไม่เป็นปัจจุบัน", tone: "bad", unknown: s.ports.scanStatus !== "fresh" }) },
+        ]}
+      />
 
       <div className="card">
         <h2>เรื่องที่ควรติดตาม</h2>
