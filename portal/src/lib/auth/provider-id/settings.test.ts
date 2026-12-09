@@ -11,7 +11,7 @@ const KEY = Buffer.alloc(32, 5);
 const REDIRECT = "https://portal.hospital.example/login/provider-id/callback";
 const admin = { id: "u-admin", username: "admin.a", displayName: "Admin", role: "SECURITY_ADMINISTRATOR" as const };
 const operator = { id: "u-op", username: "op.a", displayName: "Op", role: "SECURITY_OPERATOR" as const };
-const GOOD = { enabled: true, issuer: "https://members.hospital.example/", clientId: "security-portal", clientSecret: "x".repeat(48), caCertPem: "" };
+const GOOD = { enabled: true, issuer: "https://members.hospital.example/", clientId: "security-portal", clientSecret: "x".repeat(48), caCertPem: "", portalMfa: true };
 
 function setup() {
   const store = new InMemoryProviderIdSettingStore();
@@ -48,6 +48,7 @@ describe("Provider ID settings", () => {
       clientSecret: "x".repeat(48),
       redirectUri: REDIRECT,
       caCertPem: null,
+      portalMfa: true,
     });
     const view = await settings.view(admin);
     expect(view).toMatchObject({ enabled: true, hasClientSecret: true });
@@ -55,6 +56,17 @@ describe("Provider ID settings", () => {
     const record = auditStore.records.find((r) => r.action === "config.provider_id_updated");
     expect(record?.metadata).toMatchObject({ enabled: true, clientId: "security-portal", rotated: true });
     expect(JSON.stringify(auditStore.records)).not.toContain("x".repeat(48));
+  });
+
+  it("asks for Portal MFA unless a Security Administrator turns it off", async () => {
+    const { settings, auditStore } = setup();
+    expect((await settings.view(admin)).portalMfa).toBe(true);
+    await settings.save(admin, { ...GOOD, portalMfa: false }, "c1");
+    expect((await settings.view(admin)).portalMfa).toBe(false);
+    expect((await settings.active())?.portalMfa).toBe(false);
+    expect(auditStore.records.at(-1)?.metadata).toMatchObject({ portalMfa: false });
+    await settings.generateSecret(admin, "c2");
+    expect((await settings.active())?.portalMfa).toBe(false);
   });
 
   it("keeps the stored secret when the field is left blank", async () => {

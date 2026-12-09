@@ -70,6 +70,18 @@ model ExternalIdentity {
 
 // Provider ID Login settings (ADR 0012), edited on the settings page. A single row, id "default".
 // The client secret is AES-256-GCM encrypted; it is shown only once, when generated.
+/// A first Provider ID sign-in waiting for a Security Administrator (ADR 0020).
+model AccessRequest {
+  id                String   @id @default(cuid())
+  issuer            String   @db.VarChar(255)
+  subject           String   @db.VarChar(64)
+  displayName       String   @db.VarChar(120)
+  suggestedUsername String?  @db.VarChar(64)
+  requestedAt       DateTime @default(now())
+
+  @@unique([issuer, subject])
+}
+
 model ProviderIdSetting {
   id              String   @id @db.VarChar(16)
   enabled         Boolean  @default(false)
@@ -77,6 +89,7 @@ model ProviderIdSetting {
   clientId        String   @db.VarChar(64)
   clientSecretEnc String?  @db.VarChar(512)
   caCertPem       String?  @db.Text
+  portalMfa       Boolean  @default(true)
   updatedAt       DateTime @updatedAt
   updatedById     String?
 }

@@ -15,6 +15,7 @@ const ACTIVE: ActiveProviderId = {
   clientSecret: "x".repeat(48),
   redirectUri: "https://portal.hospital.example/login/provider-id/callback",
   caCertPem: null,
+  portalMfa: true,
 };
 
 function setup(options: { active?: ActiveProviderId | null; outcome?: Error; subject?: string } = {}) {
@@ -22,13 +23,15 @@ function setup(options: { active?: ActiveProviderId | null; outcome?: Error; sub
   const begun: { issuer: string; subject: string }[] = [];
   const linked: { sessionId: string; issuer: string; subject: string }[] = [];
   let loginResult: ExternalLoginResult = { ok: true, challenge: "challenge-token" };
+  const direct: { issuer: string; subject: string }[] = [];
+  let request: (identity: unknown) => { status: "requested" | "pending" } = () => ({ status: "requested" });
   let linkResult: LinkResult = { ok: true };
   const client: ProviderIdClient = {
     authorizationUrl: async ({ state, nonce }) => `${ACTIVE.issuer}/oidc/authorize?state=${state}&nonce=${nonce}`,
     exchange: async (input) => {
       exchanged.push(input);
       if (options.outcome) throw options.outcome;
-      return { issuer: ACTIVE.issuer, subject: options.subject ?? "member-1" };
+      return { issuer: ACTIVE.issuer, subject: options.subject ?? "member-1", name: "Member One", username: "member.one" };
     },
     check: async () => ({ keys: 1 }),
   };
@@ -41,6 +44,11 @@ function setup(options: { active?: ActiveProviderId | null; outcome?: Error; sub
         begun.push(identity);
         return loginResult;
       },
+      externalLoginWithoutMfa: async (identity) => {
+        direct.push(identity);
+        return { ok: true, token: "session-token", user: { id: "u1", username: "op.a", displayName: "Op", role: "SECURITY_OPERATOR" } };
+      },
+      requestAccess: async (identity) => request(identity),
       linkOwnExternalIdentity: async (input) => {
         linked.push(input);
         return linkResult;
@@ -54,10 +62,12 @@ function setup(options: { active?: ActiveProviderId | null; outcome?: Error; sub
     flow,
     exchanged,
     begun,
+    direct,
     linked,
     auditStore,
     setLogin: (r: ExternalLoginResult) => (loginResult = r),
     setLink: (r: LinkResult) => (linkResult = r),
+    setRequest: (f: typeof request) => (request = f),
   };
 }
 
@@ -102,7 +112,11 @@ describe("Provider ID flow: start", () => {
         exchange: async () => ({ issuer: "", subject: "" }),
         check: async () => ({ keys: 0 }),
       }),
-      auth: { beginExternalLogin: async () => ({ ok: true, challenge: "" }), linkOwnExternalIdentity: async () => ({ ok: true }) },
+      auth: {
+        beginExternalLogin: async () => ({ ok: true, challenge: "" }),
+        externalLoginWithoutMfa: async () => ({ ok: false, reason: "invalid_credentials" }),
+        requestAccess: async () => ({ status: "requested" }),
+        linkOwnExternalIdentity: async () => ({ ok: true }) },
       audit: createAuditLog(ctx.auditStore),
       sessionSecret: SECRET,
       clock: () => NOW,
@@ -120,6 +134,14 @@ describe("Provider ID flow: callback", () => {
     const tx = openTransaction(cookie, SECRET, NOW)!;
     expect(ctx.exchanged).toEqual([{ code: "auth-code", verifier: tx.verifier, nonce }]);
     expect(ctx.begun).toEqual([{ issuer: ACTIVE.issuer, subject: "member-1" }]);
+  });
+
+  it("opens a session straight away when Portal MFA is turned off", async () => {
+    const ctx = setup({ active: { ...ACTIVE, portalMfa: false } });
+    const { cookie, state } = await started(ctx);
+    expect(await ctx.flow.callback({ code: "auth-code", state }, cookie, CTX)).toEqual({ purpose: "login", ok: true, sessionToken: "session-token" });
+    expect(ctx.direct).toEqual([{ issuer: ACTIVE.issuer, subject: "member-1" }]);
+    expect(ctx.begun).toEqual([]);
   });
 
   it("links to the session that started the link", async () => {
@@ -165,13 +187,6 @@ describe("Provider ID flow: callback", () => {
     expect(audit).not.toContain("secret-code-value");
   });
 
-  it("passes on an unlinked identity", async () => {
-    const ctx = setup();
-    ctx.setLogin({ ok: false, reason: "not_linked" });
-    const { cookie, state } = await started(ctx);
-    expect(await ctx.flow.callback({ code: "c", state }, cookie, CTX)).toEqual({ purpose: "login", ok: false, reason: "not_linked" });
-  });
-
   it("is disabled when the settings were turned off mid-flow", async () => {
     let active: ActiveProviderId | null = ACTIVE;
     const ctx = setup();
@@ -181,12 +196,35 @@ describe("Provider ID flow: callback", () => {
       clientFor: () => {
         throw new Error("no client");
       },
-      auth: { beginExternalLogin: async () => ({ ok: true, challenge: "" }), linkOwnExternalIdentity: async () => ({ ok: true }) },
+      auth: {
+        beginExternalLogin: async () => ({ ok: true, challenge: "" }),
+        externalLoginWithoutMfa: async () => ({ ok: false, reason: "invalid_credentials" }),
+        requestAccess: async () => ({ status: "requested" }),
+        linkOwnExternalIdentity: async () => ({ ok: true }),
+      },
       audit: createAuditLog(ctx.auditStore),
       sessionSecret: SECRET,
       clock: () => NOW,
     });
     active = null;
     expect(await flow.callback({ code: "c", state }, cookie, CTX)).toMatchObject({ ok: false, reason: "provider_unavailable" });
+  });
+});
+
+describe("Provider ID flow: first sign-in", () => {
+  it("turns an unlinked sign-in into an access request with the name from the ID token", async () => {
+    const requested: unknown[] = [];
+    const ctx = setup();
+    ctx.setLogin({ ok: false, reason: "not_linked" });
+    ctx.setRequest((identity) => {
+      requested.push(identity);
+      return { status: "requested" };
+    });
+    const { cookie, state } = await started(ctx);
+    expect(await ctx.flow.callback({ code: "c", state }, cookie, CTX)).toEqual({ purpose: "login", ok: false, reason: "access_requested" });
+    expect(requested).toEqual([{ issuer: ACTIVE.issuer, subject: "member-1", name: "Member One", username: "member.one" }]);
+    ctx.setRequest(() => ({ status: "pending" }));
+    const again = await started(ctx);
+    expect(await ctx.flow.callback({ code: "c", state: again.state }, again.cookie, CTX)).toEqual({ purpose: "login", ok: false, reason: "access_pending" });
   });
 });

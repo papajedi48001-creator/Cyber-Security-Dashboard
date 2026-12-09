@@ -6,6 +6,8 @@ import { E2E_ENV, E2E_TOTP_SECRETS, E2E_USERS, storageFile } from "./env";
 import { startFakeMembershipPortal, type FakeMembershipPortal } from "./fake-membership-portal";
 
 const memberId = `e2e-member-${Date.now().toString(36)}`;
+const newMemberId = `e2e-new-${Date.now().toString(36)}`;
+const newUsername = `e2e.new.${Date.now().toString(36)}`;
 const prisma = new PrismaClient({ datasources: { db: { url: E2E_ENV.DATABASE_URL } } });
 let membership: FakeMembershipPortal;
 
@@ -20,6 +22,8 @@ test.beforeAll(async () => {
 test.afterAll(async () => {
   await prisma.providerIdSetting.deleteMany();
   await prisma.externalIdentity.deleteMany({ where: { subject: memberId } });
+  await prisma.accessRequest.deleteMany({ where: { subject: newMemberId } });
+  await prisma.user.deleteMany({ where: { username: newUsername } });
   await prisma.$disconnect();
   await membership.close();
 });
@@ -90,14 +94,46 @@ test("signs in with Provider ID and the Portal TOTP code", async ({ browser }) =
   await context.close();
 });
 
-test("refuses an unlinked member and points to linking", async ({ browser }) => {
-  membership.signInAs("e2e-member-unlinked");
+test("turns a first sign-in into an access request", async ({ browser }) => {
+  membership.signInAs(newMemberId);
   const context = await browser.newContext({ extraHTTPHeaders: { "x-real-ip": "192.0.2.10" }, ignoreHTTPSErrors: true });
   const page = await context.newPage();
   await page.goto("/login");
   await page.getByRole("link", { name: "เข้าสู่ระบบด้วย Provider ID" }).click();
-  await expect(page).toHaveURL(/provider_id=not_linked/);
-  await expect(page.getByText("ยังไม่ได้ผูกกับบัญชี Portal")).toBeVisible();
+  await expect(page).toHaveURL(/provider_id=access_requested/);
+  await expect(page.getByText("ส่งคำขอเข้าใช้งานแล้ว")).toBeVisible();
+  await page.getByRole("link", { name: "เข้าสู่ระบบด้วย Provider ID" }).click();
+  await expect(page).toHaveURL(/provider_id=access_pending/);
+  await context.close();
+});
+
+test.describe("as Security Administrator, approving", () => {
+  test.use({ storageState: storageFile("admin") });
+
+  test("approves the request with a role and turns Portal MFA off", async ({ page }) => {
+    await page.goto("/settings/users");
+    const request = page.getByRole("form", { name: "คำขอของ E2E Member" });
+    await request.getByLabel("ชื่อผู้ใช้").fill(newUsername);
+    await request.getByLabel("บทบาท").selectOption("SECURITY_OPERATOR");
+    await request.getByRole("button", { name: "อนุมัติ" }).click();
+    await expect(page.getByRole("row").filter({ hasText: newUsername })).toContainText("ผูกแล้ว");
+
+    await page.goto("/settings/provider-id");
+    await page.getByLabel("ถามรหัส MFA ของ Portal").uncheck();
+    await expect(page.getByText("เครื่องที่ใช้ร่วมกันต้องออกจากระบบ portal")).toBeVisible();
+    await page.getByRole("button", { name: "บันทึก" }).click();
+    await expect(page.getByText("บันทึกแล้ว")).toBeVisible();
+  });
+});
+
+test("signs the approved member straight in when Portal MFA is off", async ({ browser }) => {
+  membership.signInAs(newMemberId);
+  const context = await browser.newContext({ extraHTTPHeaders: { "x-real-ip": "192.0.2.10" }, ignoreHTTPSErrors: true });
+  const page = await context.newPage();
+  await page.goto("/login");
+  await page.getByRole("link", { name: "เข้าสู่ระบบด้วย Provider ID" }).click();
+  await expect(page).toHaveURL(/\/overview$/);
+  await expect(page.getByText("E2E Member")).toBeVisible();
   await context.close();
 });
 

@@ -9,6 +9,7 @@ export interface ProviderIdFormValues {
   clientId: string;
   hasClientSecret: boolean;
   caCertPem: string;
+  portalMfa: boolean;
   redirectUri: string;
   ready: boolean;
 }
@@ -24,6 +25,7 @@ export function ProviderIdForm({ csrf, values }: { csrf: string; values: Provide
   const [issuer, setIssuer] = useState(values.issuer);
   const [clientIdText, setClientId] = useState(values.clientId);
   const [caCertPem, setCaCertPem] = useState(values.caCertPem);
+  const [portalMfa, setPortalMfa] = useState(values.portalMfa);
   const clientId = clientIdText || "security-portal";
   return (
     <form className="stack">
@@ -32,14 +34,24 @@ export function ProviderIdForm({ csrf, values }: { csrf: string; values: Provide
       <section className="card">
         <h2>เข้าสู่ระบบด้วย Provider ID (ผ่าน portal)</h2>
         <p className="muted">
-          ผู้ใช้กดปุ่ม Provider ID ที่หน้าเข้าสู่ระบบ แล้ว portal ของโรงพยาบาลเป็นคนยืนยันตัวตน จากนั้นกรอกรหัส MFA ของ Security Operations
-          Portal ต่อ ต้องลงทะเบียนระบบนี้ไว้ที่ portal ด้วย Client ID, secret และ Callback URL ชุดเดียวกับข้างล่าง
+          ผู้ใช้กดปุ่ม Provider ID ที่หน้าเข้าสู่ระบบ แล้ว portal ของโรงพยาบาลเป็นคนยืนยันตัวตน ผู้ที่เข้าครั้งแรกจะเป็นคำขอเข้าใช้งาน
+          รอผู้ดูแลอนุมัติในหน้าผู้ใช้ ต้องลงทะเบียนระบบนี้ไว้ที่ portal ด้วย Client ID, secret และ Callback URL ชุดเดียวกับข้างล่าง
         </p>
         <label style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
           <input type="checkbox" name="enabled" checked={enabled} onChange={(e) => setEnabled(e.target.checked)} style={{ width: "auto" }} />
           เปิดใช้
           <span className={values.ready ? "" : "muted"}>· {values.ready ? "พร้อมใช้งาน" : "ยังไม่พร้อม (ปิดอยู่หรือตั้งค่าไม่ครบ)"}</span>
         </label>
+        <label style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+          <input type="checkbox" name="portalMfa" checked={portalMfa} onChange={(e) => setPortalMfa(e.target.checked)} style={{ width: "auto" }} />
+          ถามรหัส MFA ของ Portal ต่อหลังเข้าด้วย Provider ID
+        </label>
+        {!portalMfa && (
+          <p className="state-warn" role="note">
+            ปิด MFA ของ Portal แล้ว การเข้าด้วย Provider ID ใช้การยืนยันตัวตนของ portal อย่างเดียว portal จำการเข้าระบบไว้ในเบราว์เซอร์
+            เครื่องที่ใช้ร่วมกันต้องออกจากระบบ portal ทุกครั้ง ไม่เช่นนั้นคนถัดไปจะเข้าในชื่อคนก่อนได้
+          </p>
+        )}
         <label>
           ที่อยู่ portal
           <input name="issuer" value={issuer} onChange={(e) => setIssuer(e.target.value)} placeholder="https://aut-waritch-hosp.moph.go.th" inputMode="url" />

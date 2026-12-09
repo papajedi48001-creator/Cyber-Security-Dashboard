@@ -1,5 +1,7 @@
 import type { Prisma, PrismaClient, User } from "@prisma/client";
 import type {
+  AccessRequestRecord,
+  AccessRequestStore,
   ExternalIdentityRecord,
   ExternalIdentityStore,
   NewUser,
@@ -110,5 +112,25 @@ export class PrismaExternalIdentityStore implements ExternalIdentityStore {
   }
   async unlink(userId: string) {
     return (await this.db.externalIdentity.deleteMany({ where: { userId } })).count > 0;
+  }
+}
+
+export class PrismaAccessRequestStore implements AccessRequestStore {
+  constructor(private readonly db: Db) {}
+
+  async findBySubject(issuer: string, subject: string) {
+    return this.db.accessRequest.findUnique({ where: { issuer_subject: { issuer, subject } } });
+  }
+  async findById(id: string) {
+    return this.db.accessRequest.findUnique({ where: { id } });
+  }
+  async list() {
+    return this.db.accessRequest.findMany({ orderBy: { requestedAt: "asc" } });
+  }
+  async create(record: Omit<AccessRequestRecord, "id">) {
+    return this.db.accessRequest.create({ data: record });
+  }
+  async delete(id: string) {
+    await this.db.accessRequest.deleteMany({ where: { id } });
   }
 }

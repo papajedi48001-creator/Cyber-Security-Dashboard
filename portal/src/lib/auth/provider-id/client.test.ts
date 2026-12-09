@@ -37,6 +37,7 @@ function idToken(key: { kid: string; privateKey: KeyObject }, claims: Record<str
       nonce: "nonce-1",
       auth_time: nowSeconds - 60,
       name: "Synthetic Staff",
+      preferred_username: "synthetic.staff",
       ...claims,
     }),
   );
@@ -110,7 +111,7 @@ describe("Provider ID client", () => {
     const { fetcher, calls } = fakeIssuer();
     // fakeIssuer signs with the key it publishes.
     const identity = await client(fetcher).exchange({ code: "code-1", verifier: "v".repeat(43), nonce: "nonce-1" });
-    expect(identity).toEqual({ issuer: ISSUER, subject: "member-123" });
+    expect(identity).toEqual({ issuer: ISSUER, subject: "member-123", name: "Synthetic Staff", username: "synthetic.staff" });
     const tokenCall = calls.find((c) => c.url.endsWith("/oidc/token"))!;
     expect(tokenCall.init?.method).toBe("POST");
     const headers = new Headers(tokenCall.init?.headers);

@@ -27,6 +27,7 @@ export async function saveProviderIdAction(_state: SettingsState, form: FormData
         clientId: text(form, "clientId"),
         clientSecret: text(form, "clientSecret"),
         caCertPem: text(form, "caCertPem"),
+        portalMfa: form.get("portalMfa") === "on",
       },
       newCorrelationId(),
     );

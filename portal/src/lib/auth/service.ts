@@ -90,16 +90,38 @@ export type AuthResult = { ok: true; token: string; user: SessionUser } | { ok: 
 export type LinkResult = { ok: true } | { ok: false; reason: "session_expired" | "taken" | "invalid" };
 
 export type ExternalLoginResult = { ok: true; challenge: string } | { ok: false; reason: "not_linked" | "invalid_credentials" };
+export type ExternalSessionResult = AuthResult | { ok: false; reason: "not_linked" };
 
 export interface Enrollment {
   user: SessionUser;
   otpauthUri: string;
 }
 
+/** A first Provider ID sign-in waiting for a Security Administrator (ADR 0020). */
+export interface AccessRequestRecord {
+  id: string;
+  issuer: string;
+  subject: string;
+  /** The staff member's name from the ID token, for the administrator to recognise. */
+  displayName: string;
+  suggestedUsername: string | null;
+  requestedAt: Date;
+}
+
+export interface AccessRequestStore {
+  findBySubject(issuer: string, subject: string): Promise<AccessRequestRecord | null>;
+  findById(id: string): Promise<AccessRequestRecord | null>;
+  list(): Promise<AccessRequestRecord[]>;
+  create(record: Omit<AccessRequestRecord, "id">): Promise<AccessRequestRecord>;
+  delete(id: string): Promise<void>;
+}
+
 export interface AuthDeps {
   users: UserStore;
   sessions: SessionStore;
   externalIdentities: ExternalIdentityStore;
+  /** Defaults to memory, for tests that do not use access requests. */
+  accessRequests?: AccessRequestStore;
   audit: AuditLog;
   totpKey: Buffer;
   clock?: () => Date;
@@ -113,8 +135,59 @@ const toSessionUser = (u: UserRecord): SessionUser => ({
   role: u.role,
 });
 
-export function createAuthService({ users, sessions, externalIdentities, audit, totpKey, clock = () => new Date() }: AuthDeps) {
+const USERNAME = /^[a-z0-9._-]{3,64}$/;
+const DISPLAY_NAME_MAX = 120;
+
+function suggestUsername(value: string | undefined): string | null {
+  const text = (value ?? "").trim().toLowerCase();
+  return USERNAME.test(text) ? text : null;
+}
+
+export function createAuthService({
+  users,
+  sessions,
+  externalIdentities,
+  accessRequests = new InMemoryAccessRequestStore(),
+  audit,
+  totpKey,
+  clock = () => new Date(),
+}: AuthDeps) {
   const invalid: AuthResult = { ok: false, reason: "invalid_credentials" };
+
+  /** The active, unlocked Portal User linked to a Provider ID; audits each refusal. */
+  async function linkedUser(
+    identity: { issuer: string; subject: string },
+    context: { ip: string; correlationId: string },
+    now: Date,
+    needTotp: boolean,
+  ): Promise<{ ok: true; user: UserRecord } | { ok: false; reason: "not_linked" | "invalid_credentials" }> {
+    const link = await externalIdentities.findBySubject(identity.issuer, identity.subject);
+    const user = link ? await users.findById(link.userId) : null;
+    const fail = async (reason: string) =>
+      audit.append({
+        actor: { id: user?.id ?? null, label: user?.username ?? "anonymous" },
+        action: "auth.login_failed",
+        target: { type: "User", id: user?.id ?? null },
+        metadata: { ip: context.ip, reason, method: "provider_id" },
+        correlationId: context.correlationId,
+      });
+    if (!user) {
+      await fail("not_linked");
+      return { ok: false, reason: "not_linked" };
+    }
+    const reason = !user.active
+      ? "disabled"
+      : user.lockedUntil && user.lockedUntil > now
+        ? "locked"
+        : needTotp && !user.totpSecretEnc
+          ? "mfa_not_enrolled"
+          : null;
+    if (reason) {
+      await fail(reason);
+      return { ok: false, reason: "invalid_credentials" };
+    }
+    return { ok: true, user };
+  }
 
   async function openSession(user: UserRecord, now: Date, ip: string, correlationId: string, method: string): Promise<AuthResult> {
     const token = randomBytes(32).toString("base64url");
@@ -223,31 +296,9 @@ export function createAuthService({ users, sessions, externalIdentities, audit, 
       context: { ip: string; correlationId: string },
     ): Promise<ExternalLoginResult> {
       const now = clock();
-      const link = await externalIdentities.findBySubject(identity.issuer, identity.subject);
-      const user = link ? await users.findById(link.userId) : null;
-      const fail = async (reason: string) =>
-        audit.append({
-          actor: { id: user?.id ?? null, label: user?.username ?? "anonymous" },
-          action: "auth.login_failed",
-          target: { type: "User", id: user?.id ?? null },
-          metadata: { ip: context.ip, reason, method: "provider_id" },
-          correlationId: context.correlationId,
-        });
-      if (!user) {
-        await fail("not_linked");
-        return { ok: false, reason: "not_linked" };
-      }
-      const reason = !user.active
-        ? "disabled"
-        : user.lockedUntil && user.lockedUntil > now
-          ? "locked"
-          : !user.totpSecretEnc
-            ? "mfa_not_enrolled"
-            : null;
-      if (reason) {
-        await fail(reason);
-        return { ok: false, reason: "invalid_credentials" };
-      }
+      const checked = await linkedUser(identity, context, now, true);
+      if (!checked.ok) return checked;
+      const { user } = checked;
       const challenge = randomBytes(32).toString("base64url");
       await sessions.create({
         id: hashToken(challenge),
@@ -259,6 +310,21 @@ export function createAuthService({ users, sessions, externalIdentities, audit, 
         mfaPassed: false,
       });
       return { ok: true, challenge };
+    },
+
+    /**
+     * Provider ID Login when the Security Administrator turned Portal MFA off (ADR 0020):
+     * the Membership Portal's sign-in alone opens a session.
+     */
+    async externalLoginWithoutMfa(
+      identity: { issuer: string; subject: string },
+      context: { ip: string; correlationId: string },
+    ): Promise<ExternalSessionResult> {
+      const now = clock();
+      const checked = await linkedUser(identity, context, now, false);
+      if (!checked.ok) return checked.reason === "not_linked" ? { ok: false, reason: "not_linked" } : invalid;
+      await users.update(checked.user.id, { failedLoginCount: 0, lockedUntil: null });
+      return openSession(checked.user, now, context.ip, context.correlationId, "provider_id");
     },
 
     /** Provider ID Login, step 2: one TOTP attempt per challenge; success issues a fresh session token. */
@@ -386,7 +452,7 @@ export function createAuthService({ users, sessions, externalIdentities, audit, 
     }): Promise<Enrollment> {
       requirePermission(input.actor, "user.manage");
       const username = input.username.trim().toLowerCase();
-      if (!/^[a-z0-9._-]{3,64}$/.test(username)) throw new Error("ชื่อผู้ใช้ต้องเป็น a-z 0-9 . _ - ยาว 3-64 ตัวอักษร");
+      if (!USERNAME.test(username)) throw new Error("ชื่อผู้ใช้ต้องเป็น a-z 0-9 . _ - ยาว 3-64 ตัวอักษร");
       if (await users.findByUsername(username)) throw new Error("ชื่อผู้ใช้นี้มีอยู่แล้ว");
       const secret = generateTotpSecret();
       const user = await users.create({
@@ -432,6 +498,94 @@ export function createAuthService({ users, sessions, externalIdentities, audit, 
         actor: { id: input.actor.id, label: input.actor.username },
         action: input.active ? "user.enabled" : "user.disabled",
         target: { type: "User", id: input.userId },
+        correlationId: input.correlationId,
+      });
+    },
+
+    /**
+     * First Provider ID sign-in of someone not yet linked (ADR 0020): keeps one pending request
+     * for a Security Administrator. The member ID stays out of the audit trail.
+     */
+    async requestAccess(
+      identity: { issuer: string; subject: string; name?: string; username?: string },
+      context: { ip: string; correlationId: string },
+    ): Promise<{ status: "requested" | "pending" }> {
+      if (await accessRequests.findBySubject(identity.issuer, identity.subject)) return { status: "pending" };
+      const displayName = (identity.name ?? "").trim().slice(0, DISPLAY_NAME_MAX) || "ไม่ทราบชื่อ";
+      const request = await accessRequests.create({
+        issuer: identity.issuer,
+        subject: identity.subject,
+        displayName,
+        suggestedUsername: suggestUsername(identity.username),
+        requestedAt: clock(),
+      });
+      await audit.append({
+        actor: { id: null, label: displayName },
+        action: "user.access_requested",
+        target: { type: "AccessRequest", id: request.id },
+        metadata: { ip: context.ip, method: "provider_id" },
+        correlationId: context.correlationId,
+      });
+      return { status: "requested" };
+    },
+
+    async listAccessRequests(actor: SessionUser): Promise<Omit<AccessRequestRecord, "issuer" | "subject">[]> {
+      requirePermission(actor, "user.manage");
+      return (await accessRequests.list())
+        .sort((a, b) => a.requestedAt.getTime() - b.requestedAt.getTime())
+        .map(({ id, displayName, suggestedUsername, requestedAt }) => ({ id, displayName, suggestedUsername, requestedAt }));
+    },
+
+    /** Creates the Portal User with the chosen role and links the Provider ID. No password: Provider ID only. */
+    async approveAccessRequest(input: {
+      actor: SessionUser;
+      requestId: string;
+      username: string;
+      displayName: string;
+      role: Role;
+      correlationId: string;
+    }): Promise<SessionUser> {
+      requirePermission(input.actor, "user.manage");
+      const request = await accessRequests.findById(input.requestId);
+      if (!request) throw new Error("ไม่พบคำขอนี้ อาจถูกอนุมัติหรือปฏิเสธไปแล้ว");
+      const username = input.username.trim().toLowerCase();
+      if (!USERNAME.test(username)) throw new Error("ชื่อผู้ใช้ต้องเป็น a-z 0-9 . _ - ยาว 3-64 ตัวอักษร");
+      if (await users.findByUsername(username)) throw new Error("ชื่อผู้ใช้นี้มีอยู่แล้ว");
+      if (await externalIdentities.findBySubject(request.issuer, request.subject)) {
+        await accessRequests.delete(request.id);
+        throw new Error("Provider ID นี้ผูกกับผู้ใช้อื่นแล้ว");
+      }
+      const displayName = input.displayName.trim().slice(0, DISPLAY_NAME_MAX) || request.displayName;
+      const user = await users.create({
+        username,
+        displayName,
+        role: input.role,
+        // Nobody knows this password, so the local form cannot sign this user in.
+        passwordHash: await hashPassword(randomBytes(32).toString("base64url")),
+        totpSecretEnc: null,
+      });
+      await externalIdentities.link({ userId: user.id, issuer: request.issuer, subject: request.subject, linkedAt: clock(), linkedById: input.actor.id });
+      await accessRequests.delete(request.id);
+      await audit.append({
+        actor: { id: input.actor.id, label: input.actor.username },
+        action: "user.access_approved",
+        target: { type: "User", id: user.id },
+        metadata: { username, role: input.role, requestId: request.id },
+        correlationId: input.correlationId,
+      });
+      return toSessionUser(user);
+    },
+
+    async rejectAccessRequest(input: { actor: SessionUser; requestId: string; correlationId: string }): Promise<void> {
+      requirePermission(input.actor, "user.manage");
+      const request = await accessRequests.findById(input.requestId);
+      if (!request) return;
+      await accessRequests.delete(request.id);
+      await audit.append({
+        actor: { id: input.actor.id, label: input.actor.username },
+        action: "user.access_rejected",
+        target: { type: "AccessRequest", id: request.id },
+        metadata: { displayName: request.displayName },
         correlationId: input.correlationId,
       });
     },
@@ -530,5 +684,29 @@ export class InMemoryExternalIdentityStore implements ExternalIdentityStore {
     if (index < 0) return false;
     this.links.splice(index, 1);
     return true;
+  }
+}
+
+export class InMemoryAccessRequestStore implements AccessRequestStore {
+  private readonly requests: AccessRequestRecord[] = [];
+  private next = 1;
+
+  async findBySubject(issuer: string, subject: string) {
+    return this.requests.find((r) => r.issuer === issuer && r.subject === subject) ?? null;
+  }
+  async findById(id: string) {
+    return this.requests.find((r) => r.id === id) ?? null;
+  }
+  async list() {
+    return [...this.requests];
+  }
+  async create(record: Omit<AccessRequestRecord, "id">) {
+    const created = { ...record, id: `request-${this.next++}` };
+    this.requests.push(created);
+    return created;
+  }
+  async delete(id: string) {
+    const index = this.requests.findIndex((r) => r.id === id);
+    if (index >= 0) this.requests.splice(index, 1);
   }
 }

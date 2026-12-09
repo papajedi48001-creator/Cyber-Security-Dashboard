@@ -284,6 +284,21 @@ main.login { max-width: none; min-height: 100vh; display: grid; place-items: cen
 .login h1 { font-size: 24px; }
 .login form.stack { max-width: none; }
 .login button { justify-self: stretch; padding: 10px; }
+.login .notice { background: var(--teal-wash); border-left: 4px solid var(--teal); padding: 10px 12px; }
+.provider-id-button {
+  display: block; margin: 16px 0 8px; border: 1px solid var(--rule); border-radius: 10px; overflow: hidden;
+  text-decoration: none; background: #fff; box-shadow: 0 6px 18px rgb(11 59 58 / 12%);
+  transition: box-shadow 120ms ease, transform 120ms ease;
+}
+.provider-id-button:hover { box-shadow: 0 10px 24px rgb(11 59 58 / 20%); transform: translateY(-1px); }
+.provider-id-button:focus-visible { outline: 3px solid var(--yellow); outline-offset: 2px; }
+.provider-id-logo { display: grid; place-items: center; padding: 18px 16px 14px; }
+.provider-id-logo img { width: 200px; max-width: 70%; height: auto; }
+.provider-id-label {
+  display: block; padding: 12px 16px; text-align: center; font-weight: 700; color: #fff;
+  background: linear-gradient(90deg, #13897e, var(--teal));
+}
+.login-divider { text-align: center; color: var(--ink-soft); font-size: var(--fs-small); margin: 4px 0 12px; }
 
 @media (prefers-reduced-motion: reduce) {
   * { transition: none !important; animation: none !important; }

@@ -25,6 +25,9 @@ export class ProviderRejectedError extends Error {
 export interface ProviderIdentityClaims {
   issuer: string;
   subject: string;
+  /** Display claims, used only to fill an access request. */
+  name?: string;
+  username?: string;
 }
 
 export interface ProviderIdClient {
@@ -88,7 +91,7 @@ function decodeJson(segment: string): Record<string, unknown> {
 }
 
 export function createProviderIdClient(
-  settings: Omit<ActiveProviderId, "caCertPem"> & { caCertPem?: string | null },
+  settings: Omit<ActiveProviderId, "caCertPem" | "portalMfa"> & { caCertPem?: string | null },
   deps: { fetch?: Fetcher | typeof fetch; clock?: () => Date } = {},
 ): ProviderIdClient {
   const fetcher: Fetcher = deps.fetch ?? httpsFetch(settings.caCertPem ?? null);
@@ -179,7 +182,8 @@ export function createProviderIdClient(
     if (typeof claims.iat !== "number" || claims.iat - CLOCK_SKEW_SECONDS > now) throw new ProviderRejectedError("issued in the future");
     if (claims.nonce !== nonce) throw new ProviderRejectedError("nonce");
     if (typeof claims.sub !== "string" || !claims.sub || claims.sub.length > 255) throw new ProviderRejectedError("subject");
-    return { issuer: settings.issuer, subject: claims.sub };
+    const text = (value: unknown) => (typeof value === "string" && value.trim() ? value.trim().slice(0, 255) : undefined);
+    return { issuer: settings.issuer, subject: claims.sub, name: text(claims.name), username: text(claims.preferred_username) };
   }
 
   return {

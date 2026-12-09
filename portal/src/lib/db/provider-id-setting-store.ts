@@ -16,6 +16,7 @@ export class PrismaProviderIdSettingStore implements ProviderIdSettingStore {
           clientId: r.clientId,
           clientSecretEnc: r.clientSecretEnc,
           caCertPem: r.caCertPem,
+          portalMfa: r.portalMfa,
           updatedAt: r.updatedAt,
           updatedById: r.updatedById,
         }
@@ -29,6 +30,7 @@ export class PrismaProviderIdSettingStore implements ProviderIdSettingStore {
       clientId: record.clientId,
       clientSecretEnc: record.clientSecretEnc,
       caCertPem: record.caCertPem,
+      portalMfa: record.portalMfa,
       updatedById: record.updatedById,
     };
     await this.db.providerIdSetting.upsert({ where: { id: ID }, create: { id: ID, ...data }, update: data });

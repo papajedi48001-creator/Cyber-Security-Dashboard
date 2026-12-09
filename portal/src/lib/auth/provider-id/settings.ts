@@ -11,6 +11,8 @@ export interface ProviderIdSettingRecord {
   clientId: string;
   clientSecretEnc: string | null;
   caCertPem: string | null;
+  /** Ask for the Portal TOTP code after the Membership Portal (ADR 0020); on unless turned off. */
+  portalMfa: boolean;
   updatedAt?: Date;
   updatedById: string | null;
 }
@@ -27,6 +29,7 @@ export interface ActiveProviderId {
   clientSecret: string;
   redirectUri: string;
   caCertPem: string | null;
+  portalMfa: boolean;
 }
 
 export interface ProviderIdSettingsView {
@@ -35,6 +38,7 @@ export interface ProviderIdSettingsView {
   clientId: string;
   hasClientSecret: boolean;
   caCertPem: string;
+  portalMfa: boolean;
   redirectUri: string;
   updatedAt: Date | null;
 }
@@ -46,6 +50,7 @@ export interface ProviderIdSettingsInput {
   /** Blank keeps the stored secret. */
   clientSecret: string;
   caCertPem: string;
+  portalMfa: boolean;
 }
 
 /** A Thai message for the settings form; never contains the secret. */
@@ -125,6 +130,7 @@ export function createProviderIdSettings(deps: {
         clientId: r?.clientId ?? "",
         hasClientSecret: Boolean(r?.clientSecretEnc),
         caCertPem: r?.caCertPem ?? "",
+        portalMfa: r?.portalMfa ?? true,
         redirectUri,
         updatedAt: r?.updatedAt ?? null,
       };
@@ -142,7 +148,7 @@ export function createProviderIdSettings(deps: {
         console.warn("Provider ID client secret cannot be decrypted; Provider ID Login is off until it is set again");
         return null;
       }
-      return { issuer: r.issuer, clientId: r.clientId, clientSecret, redirectUri, caCertPem: r.caCertPem };
+      return { issuer: r.issuer, clientId: r.clientId, clientSecret, redirectUri, caCertPem: r.caCertPem, portalMfa: r.portalMfa };
     },
 
     async save(actor: Actor, input: ProviderIdSettingsInput, correlationId: string): Promise<void> {
@@ -160,8 +166,8 @@ export function createProviderIdSettings(deps: {
         throw new ProviderIdSettingsError("ก่อนเปิดใช้ ต้องใส่ที่อยู่ portal, Client ID และ Client secret ให้ครบ");
       await write(
         actor,
-        { enabled: input.enabled, issuer, clientId, clientSecretEnc, caCertPem, updatedById: actor.id },
-        { enabled: input.enabled, issuer, clientId, rotated: Boolean(secret), withCa: Boolean(caCertPem) },
+        { enabled: input.enabled, issuer, clientId, clientSecretEnc, caCertPem, portalMfa: input.portalMfa, updatedById: actor.id },
+        { enabled: input.enabled, issuer, clientId, rotated: Boolean(secret), withCa: Boolean(caCertPem), portalMfa: input.portalMfa },
         correlationId,
       );
     },
@@ -179,6 +185,7 @@ export function createProviderIdSettings(deps: {
           clientId: current?.clientId ?? "",
           clientSecretEnc: encryptSecret(secret, key),
           caCertPem: current?.caCertPem ?? null,
+          portalMfa: current?.portalMfa ?? true,
           updatedById: actor.id,
         },
         { rotated: true },

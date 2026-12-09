@@ -5,7 +5,7 @@ import { hashPassword } from "../auth/password";
 import { createAuthService } from "../auth/service";
 import { encryptSecret, generateTotpSecret, totpAt } from "../auth/totp";
 import { PrismaAuditStore } from "./audit-store";
-import { PrismaExternalIdentityStore, PrismaSessionStore, PrismaUserStore } from "./auth-stores";
+import { PrismaAccessRequestStore, PrismaExternalIdentityStore, PrismaSessionStore, PrismaUserStore } from "./auth-stores";
 
 const KEY = Buffer.alloc(32, 3);
 const ISSUER = "https://members.hospital.example";
@@ -96,5 +96,33 @@ describe.skipIf(!testDatabaseUrl)("auth stores (MariaDB)", () => {
     const done = await service.completeMfaChallenge(begun.challenge, totpAt(secret, new Date()), ctx);
     expect(done.ok).toBe(true);
     if (done.ok) expect((await service.validateSession(done.token))?.user.id).toBe(user.id);
+  });
+
+  it("keeps one access request per Provider ID and approves it into a linked user", async () => {
+    const subject = `req-${Date.now()}`;
+    const users = new PrismaUserStore(prisma);
+    const service = createAuthService({
+      users,
+      sessions: new PrismaSessionStore(prisma),
+      externalIdentities: new PrismaExternalIdentityStore(prisma),
+      accessRequests: new PrismaAccessRequestStore(prisma),
+      audit: createAuditLog(new PrismaAuditStore(prisma)),
+      totpKey: KEY,
+    });
+    const ctx = { ip: "192.0.2.1", correlationId: "db-req" };
+    expect(await service.requestAccess({ issuer: ISSUER, subject, name: "Synthetic Staff" }, ctx)).toEqual({ status: "requested" });
+    expect(await service.requestAccess({ issuer: ISSUER, subject, name: "Synthetic Staff" }, ctx)).toEqual({ status: "pending" });
+    const admin = { id: "db-admin", username: "db.admin", displayName: "DB Admin", role: "SECURITY_ADMINISTRATOR" as const };
+    const request = (await service.listAccessRequests(admin)).find((r) => r.displayName === "Synthetic Staff")!;
+    const user = await service.approveAccessRequest({
+      actor: admin,
+      requestId: request.id,
+      username: `db.req.${Date.now().toString(36)}`,
+      displayName: "Synthetic Staff",
+      role: "SECURITY_OPERATOR",
+      correlationId: "db-req",
+    });
+    expect((await new PrismaExternalIdentityStore(prisma).findBySubject(ISSUER, subject))?.userId).toBe(user.id);
+    expect(await new PrismaAccessRequestStore(prisma).findBySubject(ISSUER, subject)).toBeNull();
   });
 });

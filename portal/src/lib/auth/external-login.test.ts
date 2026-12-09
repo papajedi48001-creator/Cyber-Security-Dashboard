@@ -227,3 +227,90 @@ describe("Provider ID Login with Portal MFA", () => {
     expect((await ctx.service.beginExternalLogin({ issuer: ISSUER, subject: PROVIDER_ID }, CTX)).ok).toBe(false);
   });
 });
+
+describe("Provider ID Login without Portal MFA", () => {
+  it("opens a session for a linked, active account", async () => {
+    const ctx = await setup();
+    await ctx.link();
+    const result = await ctx.service.externalLoginWithoutMfa({ issuer: ISSUER, subject: PROVIDER_ID }, CTX);
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect((await ctx.service.validateSession(result.token))?.user.username).toBe("operator.a");
+    expect(ctx.auditStore.records.at(-1)).toMatchObject({ action: "auth.login_succeeded", metadata: { method: "provider_id" } });
+  });
+
+  it("refuses unlinked, disabled and locked accounts", async () => {
+    const ctx = await setup();
+    expect(await ctx.service.externalLoginWithoutMfa({ issuer: ISSUER, subject: PROVIDER_ID }, CTX)).toEqual({ ok: false, reason: "not_linked" });
+    await ctx.link();
+    await ctx.users.update(ctx.operator.id, { active: false });
+    expect((await ctx.service.externalLoginWithoutMfa({ issuer: ISSUER, subject: PROVIDER_ID }, CTX)).ok).toBe(false);
+    await ctx.users.update(ctx.operator.id, { active: true, lockedUntil: new Date(ctx.now().getTime() + 60_000) });
+    expect((await ctx.service.externalLoginWithoutMfa({ issuer: ISSUER, subject: PROVIDER_ID }, CTX)).ok).toBe(false);
+    expect(ctx.sessions.byId.size).toBe(0);
+  });
+});
+
+describe("Access requests from a first Provider ID sign-in", () => {
+  const identity = { issuer: ISSUER, subject: PROVIDER_ID, name: "สมชาย ทดสอบ", username: "Somchai.T" };
+
+  it("records one pending request per Provider ID, without opening a session", async () => {
+    const ctx = await setup();
+    expect(await ctx.service.requestAccess(identity, CTX)).toEqual({ status: "requested" });
+    expect(await ctx.service.requestAccess(identity, CTX)).toEqual({ status: "pending" });
+    const list = await ctx.service.listAccessRequests(ctx.admin);
+    expect(list).toHaveLength(1);
+    expect(list[0]).toMatchObject({ displayName: "สมชาย ทดสอบ", suggestedUsername: "somchai.t", requestedAt: ctx.now() });
+    expect(ctx.sessions.byId.size).toBe(0);
+    expect(ctx.auditStore.records.filter((r) => r.action === "user.access_requested")).toHaveLength(1);
+    expect(JSON.stringify(ctx.auditStore.records)).not.toContain(PROVIDER_ID);
+  });
+
+  it("lets a Security Administrator approve with a role: the user is created, linked and can sign in", async () => {
+    const ctx = await setup();
+    await ctx.service.requestAccess(identity, CTX);
+    const request = (await ctx.service.listAccessRequests(ctx.admin))[0]!;
+    const user = await ctx.service.approveAccessRequest({
+      actor: ctx.admin,
+      requestId: request.id,
+      username: "somchai.t",
+      displayName: "สมชาย ทดสอบ",
+      role: "SECURITY_OPERATOR",
+      correlationId: "c-ok",
+    });
+    expect(user).toMatchObject({ username: "somchai.t", role: "SECURITY_OPERATOR" });
+    expect(await ctx.service.listAccessRequests(ctx.admin)).toEqual([]);
+    expect((await ctx.externalIdentities.findBySubject(ISSUER, PROVIDER_ID))?.userId).toBe(user.id);
+    const signedIn = await ctx.service.externalLoginWithoutMfa(identity, CTX);
+    expect(signedIn.ok).toBe(true);
+    // No password was set: the local form cannot be used.
+    expect((await ctx.service.authenticate({ username: "somchai.t", password: "", totpCode: "000000" }, CTX)).ok).toBe(false);
+    expect(ctx.auditStore.records.map((r) => r.action)).toContain("user.access_approved");
+  });
+
+  it("refuses approval of a taken username and keeps the request", async () => {
+    const ctx = await setup();
+    await ctx.service.requestAccess(identity, CTX);
+    const request = (await ctx.service.listAccessRequests(ctx.admin))[0]!;
+    await expect(
+      ctx.service.approveAccessRequest({ actor: ctx.admin, requestId: request.id, username: "operator.a", displayName: "x", role: "SECURITY_OPERATOR", correlationId: "c" }),
+    ).rejects.toThrow("ชื่อผู้ใช้นี้มีอยู่แล้ว");
+    expect(await ctx.service.listAccessRequests(ctx.admin)).toHaveLength(1);
+  });
+
+  it("rejects a request, after which a new sign-in asks again", async () => {
+    const ctx = await setup();
+    await ctx.service.requestAccess(identity, CTX);
+    const request = (await ctx.service.listAccessRequests(ctx.admin))[0]!;
+    await ctx.service.rejectAccessRequest({ actor: ctx.admin, requestId: request.id, correlationId: "c-no" });
+    expect(await ctx.service.listAccessRequests(ctx.admin)).toEqual([]);
+    expect(ctx.auditStore.records.map((r) => r.action)).toContain("user.access_rejected");
+    expect(await ctx.service.requestAccess(identity, CTX)).toEqual({ status: "requested" });
+  });
+
+  it("is for Security Administrators only", async () => {
+    const ctx = await setup();
+    const operator = { id: ctx.operator.id, username: "operator.a", displayName: "operator.a", role: "SECURITY_OPERATOR" as const };
+    await expect(ctx.service.listAccessRequests(operator)).rejects.toThrow(ForbiddenError);
+  });
+});

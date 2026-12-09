@@ -3,6 +3,7 @@
 - Status: Accepted
 - Date: 2026-12-08
 - Implements the Provider ID part of [ADR 0015](0015-sign-in-with-provider-id-and-thaid.md) through the Membership Portal
+- Amended by [ADR 0020](0020-provider-id-access-requests-and-optional-portal-mfa.md): Portal MFA can be turned off, and a first sign-in becomes an access request
 
 The hospital administrator asked (2026-12-08) for Portal users to sign in with Provider ID, pointing at `papajedi48001-creator/radius-server`. That repository's membership portal (`https://aut-waritch-hosp.moph.go.th`) already signs staff in with MOPH Provider ID and acts as an OpenID Provider for other hospital systems (its ADR 0010 for BackOffice, ADR 0018 for CCTV Dashboard and later apps): authorization code with PKCE S256, `client_secret_basic` at the token endpoint, ES256 ID tokens valid 5 minutes, and codes issued only to `approved` members. The design's identity transition (spec, Phase 4) names AD/LDAP; this ADR adds Provider ID beside the Local Account and leaves the AD/LDAP step as written. It replaces the unmerged draft of 2026-10-14 (PR #3), which planned a direct MOPH Health ID client with its own registration and a facility-code check; that work's MFA challenge and link table are kept.
 

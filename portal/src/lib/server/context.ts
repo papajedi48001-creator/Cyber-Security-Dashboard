@@ -26,7 +26,7 @@ import { createPortMonitorService, type PortMonitorService } from "../port-monit
 import { createIncidentService, type IncidentService } from "../incidents/service";
 import { createEmailChannel, createLineChannel } from "../notifications/channels";
 import { createNotifier, type NotificationChannel, type Notifier } from "../notifications/delivery";
-import { PrismaExternalIdentityStore, PrismaSessionStore, PrismaUserStore } from "../db/auth-stores";
+import { PrismaAccessRequestStore, PrismaExternalIdentityStore, PrismaSessionStore, PrismaUserStore } from "../db/auth-stores";
 import { PrismaModuleSettingStore } from "../db/module-store";
 import { PrismaConnectorStore } from "../db/connector-store";
 import { createConnectorSettings, type ConnectorSettings } from "../settings/connectors";
@@ -48,7 +48,7 @@ export interface Services {
   providerId: ProviderIdFlow;
   providerIdSettings: ProviderIdSettings;
   /** A client for given settings; reused while the settings stay the same so discovery and keys stay cached. */
-  providerIdClient: (active: ActiveProviderId) => ProviderIdClient;
+  providerIdClient: (active: Omit<ActiveProviderId, "portalMfa">) => ProviderIdClient;
   assets: AssetService;
   incidents: IncidentService;
   notifier: Notifier;
@@ -93,6 +93,7 @@ export function getServices(): Services {
     users: new PrismaUserStore(prisma),
     sessions: new PrismaSessionStore(prisma),
     externalIdentities: new PrismaExternalIdentityStore(prisma),
+    accessRequests: new PrismaAccessRequestStore(prisma),
     audit,
     totpKey: config.totpEncryptionKey,
   });
@@ -103,7 +104,7 @@ export function getServices(): Services {
     redirectUri: `${config.portalBaseUrl}/login/provider-id/callback`,
   });
   let cachedClient: { key: string; client: ProviderIdClient } | undefined;
-  const providerIdClient = (active: ActiveProviderId) => {
+  const providerIdClient = (active: Omit<ActiveProviderId, "portalMfa">) => {
     const key = JSON.stringify(active);
     if (cachedClient?.key !== key) cachedClient = { key, client: createProviderIdClient(active) };
     return cachedClient.client;
