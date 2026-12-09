@@ -23,7 +23,7 @@ Security Operations Portal เข้าสู่ระบบด้วย Provide
 
 ## 2. ตั้งค่าใน Portal
 
-1. Security Administrator เปิด **ดูแลระบบ → เข้าสู่ระบบด้วย Provider ID** (`/admin/provider-id`)
+1. Security Administrator เปิด **ตั้งค่าระบบ › เข้าสู่ระบบด้วย Provider ID** (`/settings/provider-id`)
 2. ใส่ **ที่อยู่ portal** `https://aut-waritch-hosp.moph.go.th` และ **Client ID** เช่น `security-portal`
 3. กด **ทดสอบติดต่อ portal** ต้องขึ้น "ติดต่อ portal ได้"
 4. กด **สร้าง secret ใหม่** แล้วคัดลอก secret ที่แสดง (แสดงครั้งเดียว ห้ามส่งผ่านแชทหรืออีเมล) หรือวาง secret ที่สร้างไว้แล้ว
@@ -55,7 +55,7 @@ sudo /usr/local/sbin/hospital-backoffice-sso-config add-app --name security-port
 - ผู้ใช้ login ด้วยชื่อผู้ใช้ รหัสผ่าน และ MFA ตามเดิม แล้วเปิด **บัญชีของฉัน** กด **ผูก Provider ID** ระบบพาไปยืนยันที่ portal แล้วกลับมาขึ้น "ผูก Provider ID กับบัญชีนี้แล้ว"
 - ผู้ใช้ต้องมีสถานะ **อนุมัติ** ใน portal ก่อน
 - Provider ID หนึ่งคนผูกได้กับผู้ใช้ Portal คนเดียว บทบาทยังมาจาก Portal
-- Security Administrator ดูสถานะและ **ยกเลิกการผูก** ได้ที่หน้า **ผู้ใช้**
+- Security Administrator ดูสถานะและ **ยกเลิกการผูก** ได้ที่หน้า **ตั้งค่าระบบ › ผู้ใช้และสิทธิ์**
 
 ## 5. ใช้งานและแก้ปัญหา
 

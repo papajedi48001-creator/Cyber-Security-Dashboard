@@ -34,14 +34,14 @@ export async function saveProviderIdAction(_state: SettingsState, form: FormData
     if (error instanceof ProviderIdSettingsError) return { error: error.message };
     throw error;
   }
-  revalidatePath("/admin/provider-id");
+  revalidatePath("/settings/provider-id");
   return { saved: true };
 }
 
 export async function generateSecretAction(_state: SettingsState, form: FormData): Promise<SettingsState> {
   const session = await requireActionSession("config.manage", form);
   const newSecret = await getServices().providerIdSettings.generateSecret(session.user, newCorrelationId());
-  revalidatePath("/admin/provider-id");
+  revalidatePath("/settings/provider-id");
   return { newSecret };
 }
 

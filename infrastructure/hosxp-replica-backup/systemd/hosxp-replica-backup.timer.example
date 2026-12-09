@@ -1,0 +1,10 @@
+# /etc/systemd/system/hosxp-replica-backup.timer — 00:01 every night, like the old BMS task
+[Unit]
+Description=Nightly HOSxP backup from the replica
+
+[Timer]
+OnCalendar=*-*-* 00:01:00
+Persistent=false
+
+[Install]
+WantedBy=timers.target

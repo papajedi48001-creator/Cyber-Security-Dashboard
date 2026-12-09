@@ -5,6 +5,8 @@ export interface PortalConfig {
   databaseUrl: string;
   sessionSecret: string;
   totpEncryptionKey: Buffer;
+  /** Optional until set: without it, connector settings cannot be saved in System Settings. */
+  settingsEncryptionKey: Buffer | null;
   portalBaseUrl: string;
   trustedNetworks: string[];
   timeZone: "Asia/Bangkok";
@@ -24,11 +26,17 @@ export interface PortalConfig {
   /** Directory where GDCC backup evidence CSV files arrive (ADR 0009). */
   backupEvidenceInbox?: string;
   /** HOSxP backup files on GDCC (ADR 0011): status fetched by sync, and the outbox for held destroy requests (requests off without it). */
-  gdccFiles?: { statusPath: string; requestsOutbox?: string };
+  /** restoreDestination: user@host of the read-only hosxp-restore account, for the sftp download commands (ADR 0017). */
+  gdccFiles?: { statusPath: string; requestsOutbox?: string; restoreDestination?: string };
   /** mysql:// URL of the monitor-only account on the GDCC Portal database replica. */
   replicaMonitorUrl?: string;
-  /** Replication connection names on the GDCC replica: "" is the unnamed default; HOSxP is monitored only when set (ADR 0010). */
-  replicaConnections: { portalConnection: string; hosxpConnection?: string };
+  /**
+   * Replication connection names on the GDCC replica: "" is the unnamed default; null turns the Portal
+   * check off (PORTAL_REPLICA_CONNECTION=off); HOSxP is monitored only when set (ADR 0010).
+   */
+  replicaConnections: { portalConnection: string | null; hosxpConnection?: string };
+  /** Bearer token the Replica Reporters send with each report (ADR 0016); reports are refused without it. */
+  replicaReportToken?: string;
 }
 
 /** Thrown at startup. Names the variables at fault and never includes their values. */
@@ -76,6 +84,10 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
   const totpKeyText = required("TOTP_ENCRYPTION_KEY");
   const totpEncryptionKey = Buffer.from(totpKeyText, "base64");
   if (totpKeyText && totpEncryptionKey.length !== 32) fail("TOTP_ENCRYPTION_KEY", "must be 32 bytes, base64-encoded");
+
+  const settingsKeyText = env.SETTINGS_ENCRYPTION_KEY?.trim();
+  const settingsEncryptionKey = settingsKeyText ? Buffer.from(settingsKeyText, "base64") : null;
+  if (settingsEncryptionKey && settingsEncryptionKey.length !== 32) fail("SETTINGS_ENCRYPTION_KEY", "must be 32 bytes, base64-encoded");
 
   const portalBaseUrl = required("PORTAL_BASE_URL");
   if (portalBaseUrl && !isHttpsUrl(portalBaseUrl)) fail("PORTAL_BASE_URL", "must be an https:// URL");
@@ -142,6 +154,10 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
   if (gdccStatusPath && !gdccStatusPath.startsWith("/")) fail("GDCC_FILES_STATUS_PATH", "must be an absolute file path");
   if (gdccRequestsOutbox && !gdccRequestsOutbox.startsWith("/")) fail("GDCC_FILES_REQUESTS_OUTBOX", "must be an absolute directory path");
   if (gdccRequestsOutbox && !gdccStatusPath) fail("GDCC_FILES_STATUS_PATH", "is required when GDCC_FILES_REQUESTS_OUTBOX is set");
+  const gdccRestoreDestination = env.GDCC_RESTORE_DESTINATION?.trim() || undefined;
+  if (gdccRestoreDestination && !/^[a-z_][a-z0-9_-]*@[A-Za-z0-9][A-Za-z0-9.-]*$/.test(gdccRestoreDestination))
+    fail("GDCC_RESTORE_DESTINATION", "must be user@host of the read-only hosxp-restore account");
+  if (gdccRestoreDestination && !gdccStatusPath) fail("GDCC_FILES_STATUS_PATH", "is required when GDCC_RESTORE_DESTINATION is set");
 
   const replicaMonitorUrl = env.PORTAL_REPLICA_MONITOR_URL?.trim() || undefined;
   if (replicaMonitorUrl && !/^mysql:\/\//.test(replicaMonitorUrl))
@@ -151,9 +167,14 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
     if (value !== undefined && !/^[A-Za-z0-9_-]{0,64}$/.test(value)) fail(name, "must be a replication connection name (letters, digits, _ or -)");
     return value;
   };
-  const portalConnection = connectionName("PORTAL_REPLICA_CONNECTION") ?? "";
+  const portalSetting = connectionName("PORTAL_REPLICA_CONNECTION");
+  const portalConnection = portalSetting?.toLowerCase() === "off" ? null : (portalSetting ?? "");
   const hosxpConnection = connectionName("HOSXP_REPLICA_CONNECTION") || undefined;
   if (hosxpConnection && !replicaMonitorUrl) fail("PORTAL_REPLICA_MONITOR_URL", "is required when HOSXP_REPLICA_CONNECTION is set");
+
+  const replicaReportToken = env.REPLICA_REPORT_TOKEN?.trim() || undefined;
+  if (replicaReportToken && !/^[A-Za-z0-9_-]{32,128}$/.test(replicaReportToken))
+    fail("REPLICA_REPORT_TOKEN", "must be 32-128 letters, digits, _ or - (openssl rand -hex 32)");
 
   if (problems.length) throw new ConfigError(variables, problems);
 
@@ -161,6 +182,7 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
     databaseUrl,
     sessionSecret,
     totpEncryptionKey,
+    settingsEncryptionKey,
     portalBaseUrl: portalBaseUrl.replace(/\/$/, ""),
     trustedNetworks,
     timeZone: "Asia/Bangkok",
@@ -175,8 +197,15 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
     notifications: { email, line },
     cloudflare,
     backupEvidenceInbox,
-    gdccFiles: gdccStatusPath ? { statusPath: gdccStatusPath, ...(gdccRequestsOutbox ? { requestsOutbox: gdccRequestsOutbox } : {}) } : undefined,
+    gdccFiles: gdccStatusPath
+      ? {
+          statusPath: gdccStatusPath,
+          ...(gdccRequestsOutbox ? { requestsOutbox: gdccRequestsOutbox } : {}),
+          ...(gdccRestoreDestination ? { restoreDestination: gdccRestoreDestination } : {}),
+        }
+      : undefined,
     replicaMonitorUrl,
     replicaConnections: hosxpConnection ? { portalConnection, hosxpConnection } : { portalConnection },
+    replicaReportToken,
   };
 }

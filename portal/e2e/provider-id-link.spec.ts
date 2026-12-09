@@ -39,7 +39,7 @@ test.describe("as Security Administrator", () => {
   test.use({ storageState: storageFile("admin") });
 
   test("configures Provider ID like the other hospital systems and tests the connection", async ({ page }) => {
-    await page.goto("/admin/provider-id");
+    await page.goto("/settings/provider-id");
     await expect(page.getByLabel("Callback URL")).toHaveValue(`${E2E_ENV.PORTAL_BASE_URL}/login/provider-id/callback`);
     await page.getByLabel("ที่อยู่ portal").fill(membership.issuer);
     await page.getByLabel("Client ID").fill(membership.clientId);
@@ -105,7 +105,7 @@ test.describe("as Security Administrator, afterwards", () => {
   test.use({ storageState: storageFile("admin") });
 
   test("sees the link and removes it", async ({ page }) => {
-    await page.goto("/admin/users");
+    await page.goto("/settings/users");
     const row = page.getByRole("row").filter({ hasText: E2E_USERS.opB.username });
     await expect(row.getByText("ผูกแล้ว")).toBeVisible();
     await row.getByRole("button", { name: "ยกเลิกการผูก" }).click();

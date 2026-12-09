@@ -9,6 +9,7 @@ export default async function ProviderIdSettingsPage() {
   const ready = (await providerIdSettings.active()) !== null;
   return (
     <>
+      <p className="crumb">ตั้งค่าระบบ</p>
       <h1>เข้าสู่ระบบด้วย Provider ID</h1>
       <p className="muted">
         Security Operations Portal เข้าสู่ระบบผ่าน portal ของโรงพยาบาลแบบเดียวกับ BackOffice และ CCTV (ADR 0012) การเข้าสู่ระบบด้วยชื่อผู้ใช้

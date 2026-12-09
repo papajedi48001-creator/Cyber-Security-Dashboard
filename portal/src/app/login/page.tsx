@@ -20,7 +20,7 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
   return (
     <main className="login">
       <div className="card">
-        <h1>Security Operations Portal</h1>
+        <h1>Waritchaphum Security Dashboard</h1>
         <p className="muted">โรงพยาบาลวาริชภูมิ ใช้ได้เฉพาะเครือข่ายบริหารจัดการหรือ VPN ที่มี MFA</p>
         {message && (
           <p className="error" role="alert">
