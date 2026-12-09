@@ -1,8 +1,8 @@
 import Link from "next/link";
-import type { CSSProperties } from "react";
 import { ModuleHeader } from "@/components/ModuleHeader";
 import { can } from "@/lib/auth/authorize";
-import { boardSummary, compareMatrix, type BoardStat } from "@/lib/replica/board";
+import { boardSummary, compareMatrix } from "@/lib/replica/board";
+import { StatCard } from "@/components/Board";
 import { loadGdccStatuses, loadServerStatuses, loadTableComparisons, type ServerStatus, type TableComparison } from "@/lib/replica/server-status";
 import { describeCompareError, type TableState } from "@/lib/replica/table-compare";
 import type { ReplicaViewState } from "@/lib/replica/status";
@@ -33,21 +33,6 @@ const n = (value: number | null | undefined) => (value === null || value === und
 
 const hm = new Intl.DateTimeFormat("th-TH", { timeZone: "Asia/Bangkok", hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
 const at = (date: Date | null | undefined) => (date ? hm.format(date) : "-");
-
-function StatCard({ label, stat }: { label: string; stat: BoardStat }) {
-  return (
-    <div className={`rb-stat-card rb-tone-${stat.tone}`}>
-      <span className="rb-stat-ring" style={{ "--fill": `${Math.round(stat.fraction * 360)}deg` } as CSSProperties} aria-hidden="true">
-        <span className={stat.tone === "warn" || stat.tone === "bad" ? "rb-stat-ping" : undefined} />
-      </span>
-      <div className="rb-stat-text">
-        <span className="rb-stat-label">{label}</span>
-        <span className="rb-stat-value">{stat.value}</span>
-        <span className="rb-stat-note">{stat.note}</span>
-      </div>
-    </div>
-  );
-}
 
 function Radar() {
   return (
@@ -355,7 +340,7 @@ export default async function ReplicaPage() {
   const admin = can(session.user, "config.manage");
   return (
     <>
-      <ModuleHeader name={getModule("db-replica").name} />
+      <ModuleHeader name={getModule("db-replica").name} asOf={now} lead="สถานะการทำสำเนาฐานข้อมูล HOSxP และการเทียบจำนวนแถวระหว่าง master กับ replica" />
       <div className="rb-stat-grid">
         <StatCard label="replica ทำงานปกติ" stat={summary.replicas} />
         <StatCard label="ล่าช้าสูงสุด" stat={summary.lag} />

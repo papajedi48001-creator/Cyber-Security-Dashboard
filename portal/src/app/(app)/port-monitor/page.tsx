@@ -1,3 +1,6 @@
+import { StatGrid } from "@/components/Board";
+import { figure, issues, unknownStat } from "@/lib/ui/stat";
+import { formatTime } from "@/lib/format";
 import { ModuleHeader } from "@/components/ModuleHeader";
 import { getModule } from "@/lib/modules/registry";
 import { can } from "@/lib/auth/authorize";
@@ -21,10 +24,20 @@ export default async function PortMonitorPage({ searchParams }: { searchParams: 
   const canImport = can(session.user, "backup.record");
   const canApprove = can(session.user, "config.manage");
   const csrf = <input type="hidden" name="csrf" value={session.csrfToken} />;
+  const scanFresh = snap.scan.status === "fresh";
+  const unapproved = snap.exposures.filter((f) => f.classification === "UNAPPROVED" || f.classification === "EXCEPTION_EXPIRED").length;
 
   return (
     <>
-      <ModuleHeader name={getModule("port-exposure").name} />
+      <ModuleHeader name={getModule("port-exposure").name} lead="ผลสแกนจากภายนอกเทียบกับรายการที่อนุมัติ และการเชื่อมต่อขาออกไปยังพอร์ตต้องห้าม" />
+      <StatGrid
+        stats={[
+          { label: "ผลสแกนจากภายนอก", stat: scanFresh ? figure({ value: formatTime(snap.scan.at), note: `สแกนล่าสุด ${formatBangkok(snap.scan.at)}` }) : unknownStat(snap.scan.reason) },
+          { label: "พอร์ตที่พบ", stat: figure({ value: String(snap.exposures.length), note: "เปิดสู่ Internet", unknown: !scanFresh }) },
+          { label: "ไม่ได้รับอนุมัติ", stat: issues({ count: unapproved, note: unapproved ? "ต้องปิดหรือขอข้อยกเว้น" : "ทุกพอร์ตได้รับอนุมัติ", tone: "bad", unknown: !scanFresh && unapproved === 0 }) },
+          { label: "ขาออกพอร์ตต้องห้าม", stat: issues({ count: snap.egress.length, note: "7 วันล่าสุด จาก Wazuh", tone: "bad" }) },
+        ]}
+      />
       {error && <p className="error" role="alert">{error}</p>}
       {notice && <p className="state-ok" role="status">{notice}</p>}
       <div className="card">

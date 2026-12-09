@@ -189,8 +189,24 @@ MariaDB instance หรือ service ที่จัดสรรเฉพาะ
 _Avoid_: ฐานข้อมูล HOSxP ร่วม, Wazuh Indexer
 
 **Portal Identity Transition**:
-การใช้ Local Account พร้อม MFA สำหรับ Security Administrator และ Security Operator ในระยะแรก แล้วเปลี่ยนการยืนยันตัวตนของ Portal ไปใช้ AD/LDAP เมื่อระบบเสถียร
+การใช้ Local Account พร้อม MFA สำหรับ Security Administrator และ Security Operator ในระยะแรก แล้วเปลี่ยนการยืนยันตัวตนของ Portal ไปใช้ AD/LDAP เมื่อระบบเสถียร และรองรับ Provider ID Login เพิ่มเติม (ADR 0012) โดยยังคง Local Account ไว้เป็นทางสำรอง
 _Avoid_: Local Account ถาวร, บัญชีร่วม, การเปิดใช้โดยไม่มี MFA
+
+**Membership Portal**:
+ระบบสมาชิกเครือข่ายของโรงพยาบาล (`radius-server`) ที่ให้บุคลากร login ด้วย Provider ID ของ สธ. และเป็น OpenID Provider ให้ระบบอื่นของโรงพยาบาล ไม่ใช่ Security Operations Portal
+_Avoid_: Portal (เมื่อหมายถึงระบบนี้), Health ID โดยตรง
+
+**Provider ID Login**:
+การเข้า Security Operations Portal ด้วย Provider ID ผ่าน Membership Portal ใช้ได้เฉพาะผู้ใช้ที่มี Provider ID Link ถาม TOTP ของ Portal ต่อเว้นแต่ Security Administrator ปิดไว้ในหน้าตั้งค่า โดย Local Account ยังเป็นทางสำรอง (ADR 0012, ADR 0020)
+_Avoid_: SSO ที่สร้างบัญชีอัตโนมัติ, การเข้าสู่ระบบด้วยเลขประจำตัวประชาชน
+
+**Access Request**:
+คำขอเข้าใช้ Portal ที่เกิดเมื่อมีคนเข้าด้วย Provider ID ครั้งแรกโดยยังไม่มี Provider ID Link เก็บชื่อและชื่อผู้ใช้จาก Membership Portal รอ Security Administrator อนุมัติพร้อมเลือกบทบาท (สร้าง Portal User และ Provider ID Link) หรือปฏิเสธ (ADR 0020)
+_Avoid_: การสมัครที่ได้สิทธิ์ทันที, บัญชีอัตโนมัติ
+
+**Provider ID Link**:
+การผูกตัวตนจาก Membership Portal (issuer และรหัสสมาชิก) กับ Portal User หนึ่งคน ผู้ใช้ผูกเองหลัง login ด้วย Local Account และ MFA ส่วน Security Administrator ยกเลิกได้ บทบาทยังมาจาก Portal เท่านั้น
+_Avoid_: การผูกด้วยชื่อหรืออีเมล, เลขบัตรประชาชน, hash_cid, การเก็บ token หรือโปรไฟล์ดิบ
 
 **Wazuh Service Account**:
 บัญชีเฉพาะของ Portal ที่มีสิทธิ์อ่าน alert index ใน Wazuh Indexer เท่านั้น หมุนเวียน credential ได้ และบันทึกการใช้งานได้

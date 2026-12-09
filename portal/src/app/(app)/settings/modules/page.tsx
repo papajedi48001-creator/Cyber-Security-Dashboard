@@ -1,3 +1,5 @@
+import { StatGrid } from "@/components/Board";
+import { figure } from "@/lib/ui/stat";
 import { ROLE_LABELS, type Role } from "@/lib/auth/authorize";
 import { isModuleEnabled, MODULES, type ModuleAccess } from "@/lib/modules/registry";
 import { getServices } from "@/lib/server/context";
@@ -17,6 +19,13 @@ export default async function ModulesSettingsPage() {
       <p className="muted">
         โมดูลหลักปิดไม่ได้ การปิดโมดูลจะซ่อนเมนู หยุดดึงข้อมูลและแจ้งเตือนของโมดูลนั้น แต่เก็บข้อมูลเดิมไว้ ทุกการเปลี่ยนแปลงถูกบันทึกใน audit log
       </p>
+      <StatGrid
+        stats={[
+          { label: "โมดูลที่เปิดใช้", stat: figure({ value: `${MODULES.filter((m) => isModuleEnabled(m.id, settings)).length} / ${MODULES.length}`, note: "ปิดได้เฉพาะโมดูลเสริม" }) },
+          { label: "โมดูลหลัก", stat: figure({ value: String(MODULES.filter((m) => m.core).length), note: "เปิดอยู่เสมอ" }) },
+          { label: "บทบาท", stat: figure({ value: String(ROLES.length), note: "สิทธิ์กำหนดในโค้ด ทบทวนตอน UAT" }) },
+        ]}
+      />
       <div className="card table-wrap">
         <table>
           <thead>

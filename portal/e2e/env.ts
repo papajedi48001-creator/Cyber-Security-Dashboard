@@ -27,3 +27,11 @@ export const E2E_USERS = {
 
 export type E2ERole = keyof typeof E2E_USERS;
 export const storageFile = (role: E2ERole) => `e2e/.auth/${role}.json`;
+
+// Fixed TOTP secrets per user so tests can compute codes (test-only).
+export const E2E_TOTP_SECRETS: Record<E2ERole, string> = {
+  admin: "JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXA",
+  opA: "JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXB",
+  opB: "JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXC",
+  exec: "JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXD",
+};

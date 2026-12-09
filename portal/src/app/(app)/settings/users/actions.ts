@@ -57,3 +57,47 @@ export async function setActiveAction(form: FormData): Promise<void> {
   });
   revalidatePath("/settings/users");
 }
+
+export async function unlinkProviderIdAction(form: FormData): Promise<void> {
+  const session = await requireActionSession("user.manage", form);
+  await getServices().auth.unlinkExternalIdentity({
+    actor: session.user,
+    userId: form.get("userId")?.toString() ?? "",
+    correlationId: newCorrelationId(),
+  });
+  revalidatePath("/settings/users");
+}
+
+export interface AccessRequestState {
+  error?: string;
+}
+
+export async function approveAccessRequestAction(_state: AccessRequestState, form: FormData): Promise<AccessRequestState> {
+  const session = await requireActionSession("user.manage", form);
+  const role = form.get("role")?.toString() as Role;
+  if (!ROLES.includes(role)) return { error: "บทบาทไม่ถูกต้อง" };
+  try {
+    await getServices().auth.approveAccessRequest({
+      actor: session.user,
+      requestId: form.get("requestId")?.toString() ?? "",
+      username: form.get("username")?.toString() ?? "",
+      displayName: form.get("displayName")?.toString() ?? "",
+      role,
+      correlationId: newCorrelationId(),
+    });
+  } catch (error) {
+    return { error: error instanceof Error ? error.message : "อนุมัติไม่สำเร็จ" };
+  }
+  revalidatePath("/settings/users");
+  return {};
+}
+
+export async function rejectAccessRequestAction(form: FormData): Promise<void> {
+  const session = await requireActionSession("user.manage", form);
+  await getServices().auth.rejectAccessRequest({
+    actor: session.user,
+    requestId: form.get("requestId")?.toString() ?? "",
+    correlationId: newCorrelationId(),
+  });
+  revalidatePath("/settings/users");
+}

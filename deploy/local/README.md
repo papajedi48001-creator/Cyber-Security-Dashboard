@@ -28,6 +28,10 @@ Linux หรือ macOS: ใช้ `./setup.sh` แทน `setup.ps1`
 
 ค่า `WAZUH_*` และ `TRUSTED_NETWORKS` ใน `.env.docker` ต้องมีค่าเสมอ ถ้าว่างเว็บจะไม่ยอมเริ่มทำงาน ไฟล์ตัวอย่างใส่ค่าสมมติไว้ให้แล้ว
 
+## เปิดผ่าน https (ต้องใช้กับการเข้าสู่ระบบด้วย Provider ID)
+
+proxy เปิด `https://localhost:8443` ด้วย certificate แบบ self-signed ที่บริการ `certs` สร้างให้ครั้งแรก browser จะเตือนว่าไม่ปลอดภัย ให้กด Advanced แล้วไปต่อ (เครื่องทดสอบเท่านั้น) ตั้ง `PORTAL_BASE_URL=https://localhost:8443` ใน `.env.docker` เพราะ portal ของโรงพยาบาลจะส่งผู้ใช้กลับมาที่ `https://localhost:8443/login/provider-id/callback` ถ้าพอร์ต 8443 ถูกใช้อยู่ เปลี่ยนด้วย `PORTAL_HTTPS_PORT` แบบเดียวกับ `PORTAL_PORT` ขั้นตอนตั้งค่า Provider ID ดูที่ [runbook](../../docs/operations/provider-id-login-runbook.md)
+
 ## สร้างผู้ดูแลระบบคนแรก
 
 ```powershell
