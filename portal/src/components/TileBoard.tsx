@@ -94,6 +94,9 @@ export function TileBoard({ tiles }: { tiles: BoardTile[] }) {
                 setOver(null);
               }}
             >
+              <span className="tile-ring" aria-hidden="true">
+                <span />
+              </span>
               <Link
                 href={tile.href}
                 draggable={false}

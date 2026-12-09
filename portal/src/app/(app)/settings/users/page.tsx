@@ -1,3 +1,5 @@
+import { StatGrid } from "@/components/Board";
+import { figure, issues, ratio } from "@/lib/ui/stat";
 import { ROLE_LABELS } from "@/lib/auth/authorize";
 import { formatBangkok } from "@/lib/format";
 import { getServices } from "@/lib/server/context";
@@ -15,6 +17,14 @@ export default async function UsersPage() {
       <p className="crumb">ตั้งค่าระบบ</p>
       <h1>ผู้ใช้และสิทธิ์</h1>
       <p className="muted">สิทธิ์ของแต่ละบทบาทต่อโมดูลดูได้ที่ <a href="/settings/modules">ตั้งค่าระบบ › โมดูล</a></p>
+      <StatGrid
+        stats={[
+          { label: "ผู้ใช้ที่ใช้งานอยู่", stat: figure({ value: `${users.filter((u) => u.active).length} / ${users.length}`, note: "บัญชีใน Portal" }) },
+          { label: "คำขอรออนุมัติ", stat: issues({ count: requests.length, note: requests.length ? "จาก Provider ID" : "ไม่มีคำขอค้าง", tone: "warn" }) },
+          { label: "เชื่อม Provider ID", stat: figure({ value: `${users.filter((u) => u.providerLinked).length} / ${users.length}`, note: "เข้าสู่ระบบด้วย Provider ID ได้" }) },
+          { label: "บัญชีถูกล็อก", stat: issues({ count: users.filter((u) => u.locked).length, note: "จากการใส่รหัสผิดซ้ำ", tone: "warn" }) },
+        ]}
+      />
       {requests.length > 0 && (
         <div className="card state-warn">
           <h2>คำขอเข้าใช้งานจาก Provider ID ({requests.length})</h2>

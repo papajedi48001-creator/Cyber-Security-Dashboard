@@ -2,10 +2,11 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { Icon, type IconName } from "./Icon";
 
 export interface NavGroup {
   label: string;
-  items: { href: string; label: string }[];
+  items: { href: string; label: string; icon: IconName }[];
 }
 
 export function NavLinks({ groups }: { groups: NavGroup[] }) {
@@ -22,7 +23,8 @@ export function NavLinks({ groups }: { groups: NavGroup[] }) {
           <span aria-hidden="true">{group.label}</span>
           {group.items.map((item) => (
             <Link key={item.href} href={item.href} aria-current={current(item.href) ? "page" : undefined}>
-              {item.label}
+              <Icon name={item.icon} size={18} />
+              <span>{item.label}</span>
             </Link>
           ))}
         </div>
