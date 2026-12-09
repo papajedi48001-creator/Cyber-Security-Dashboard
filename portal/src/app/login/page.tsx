@@ -21,6 +21,17 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
   const requested = reason === "access_requested" || reason === "access_pending";
   return (
     <main className="login">
+      <div className="login-art" aria-hidden="true">
+        <span className="login-rings">
+          <span />
+          <span />
+          <span />
+        </span>
+        <p>
+          <strong>Waritchaphum Security Dashboard</strong>
+          โรงพยาบาลวาริชภูมิ
+        </p>
+      </div>
       <div className="card">
         <h1>Waritchaphum Security Dashboard</h1>
         <p className="muted">โรงพยาบาลวาริชภูมิ ใช้ได้เฉพาะเครือข่ายบริหารจัดการหรือ VPN ที่มี MFA</p>

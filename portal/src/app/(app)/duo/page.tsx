@@ -1,3 +1,5 @@
+import { StatGrid } from "@/components/Board";
+import { figure, issues, unknownStat } from "@/lib/ui/stat";
 import { ModuleHeader } from "@/components/ModuleHeader";
 import { getModule } from "@/lib/modules/registry";
 import { can } from "@/lib/auth/authorize";
@@ -17,10 +19,28 @@ export default async function DuoPage({ searchParams }: { searchParams: Promise<
   const { error, notice } = await searchParams;
   const status = await getServices().duo.getStatus(session.user);
   const state = STATE[status.state as keyof typeof STATE];
+  const last = status.last;
+  const current = status.state === "current";
 
   return (
     <>
-      <ModuleHeader name={getModule("duo").name} />
+      <ModuleHeader name={getModule("duo").name} lead="ตรวจด้วยมือตามรอบ บันทึกผลการตรวจใน Duo Admin Panel" />
+      <StatGrid
+        stats={[
+          {
+            label: "การตรวจตามรอบ",
+            stat:
+              status.state === "current"
+                ? { value: "ตามรอบ", note: `ครั้งถัดไป ${formatBangkok(status.nextDueAt)}`, tone: "ok", fraction: 1 }
+                : status.state === "overdue"
+                  ? { value: "เลยกำหนด", note: `ตรวจล่าสุด ${formatBangkok(status.last?.checkedAt)}`, tone: "warn", fraction: 0.15 }
+                  : unknownStat("ยังไม่เคยตรวจ"),
+          },
+          { label: "Fraud report", stat: issues({ count: last?.fraudReports ?? 0, note: current ? "จากการตรวจล่าสุด" : "ไม่มีผลตรวจที่เป็นปัจจุบัน", tone: "bad", unknown: !current }) },
+          { label: "ผู้ใช้ bypass", stat: issues({ count: last?.bypassUsers ?? 0, note: current ? "จากการตรวจล่าสุด" : "ไม่มีผลตรวจที่เป็นปัจจุบัน", tone: "warn", unknown: !current }) },
+          { label: "ถูกปฏิเสธ", stat: figure({ value: String(last?.deniedAuthentications ?? 0), note: current ? "การยืนยันตัวตนที่ถูกปฏิเสธ" : "ไม่มีผลตรวจที่เป็นปัจจุบัน", unknown: !current }) },
+        ]}
+      />
       <p className="card state-warn" role="note">
         Portal ยังไม่เชื่อมต่อ Duo Admin API ข้อมูลในหน้านี้มาจากการที่เจ้าหน้าที่เข้าไปตรวจใน Duo Admin Panel เอง ไม่ใช่การเฝ้าระวังแบบ real-time
       </p>
