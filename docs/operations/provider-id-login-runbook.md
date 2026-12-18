@@ -70,7 +70,7 @@ sudo /usr/local/sbin/hospital-backoffice-sso-config add-app --name security-port
 
 | อาการ | สาเหตุและวิธีแก้ |
 |---|---|
-| "Provider ID ใช้งานไม่ได้ชั่วคราว" | Portal ติดต่อ portal ไม่ได้ ใช้ชื่อผู้ใช้และรหัสผ่านแทน แล้วตรวจข้อ 1 และกดทดสอบในหน้าตั้งค่า |
+| "Provider ID ใช้งานไม่ได้ชั่วคราว" | Portal ติดต่อ portal ไม่ได้ ใช้ชื่อผู้ใช้และรหัสผ่านแทน แล้วกด **ทดสอบติดต่อ portal** ในหน้าตั้งค่า ข้อความจะบอกสาเหตุ (เช่น `ENOTFOUND` = DNS, `timeout` = firewall, `UNABLE_TO_VERIFY_LEAF_SIGNATURE` = ต้องใส่ใบรับรอง CA, `discovery 403` = nginx allow list) หรือดูบรรทัด `Provider ID unavailable` ใน log ของ Portal แล้วแก้ตามข้อ 1 |
 | portal ขึ้น "คำขอเข้าสู่ระบบไม่ถูกต้อง" | Client ID หรือ Callback URL ที่ลงทะเบียนไม่ตรงกับหน้าตั้งค่า |
 | "Provider ID ไม่ยืนยันตัวตน" | secret ไม่ตรงกันสองฝั่ง (สร้างใหม่แล้วลงทะเบียนใหม่) หรือผู้ใช้ไม่มีสถานะอนุมัติใน portal |
 | "ส่งคำขอเข้าใช้งานแล้ว" หรือ "ยังรอผู้ดูแลระบบอนุมัติ" | Security Administrator อนุมัติตามข้อ 4 |

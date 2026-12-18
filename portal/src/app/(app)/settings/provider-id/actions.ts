@@ -2,6 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { ProviderUnavailableError } from "@/lib/auth/provider-id/client";
+import { unavailableHint } from "@/lib/auth/provider-id/hint";
 import { ProviderIdSettingsError } from "@/lib/auth/provider-id/settings";
 import { getServices, newCorrelationId } from "@/lib/server/context";
 import { requireActionSession } from "@/lib/server/session";
@@ -66,7 +67,7 @@ export async function checkConnectionAction(_state: SettingsState, form: FormDat
     return {
       check: {
         ok: false,
-        message: `ติดต่อ portal ไม่ได้ (${reason}) ตรวจ DNS, firewall, nginx allow list ของ portal และใบรับรอง CA`,
+        message: `ติดต่อ portal ไม่ได้ (${reason}) ${unavailableHint(reason)}`,
       },
     };
   }

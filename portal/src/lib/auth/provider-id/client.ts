@@ -84,6 +84,20 @@ export const newPkceVerifier = () => randomBytes(32).toString("base64url");
 export const codeChallenge = (verifier: string) => createHash("sha256").update(verifier, "ascii").digest("base64url");
 export const newOpaqueValue = () => randomBytes(24).toString("base64url");
 
+/**
+ * A fixed error code (ENOTFOUND, ECONNREFUSED, UNABLE_TO_VERIFY_LEAF_SIGNATURE, ...) or "timeout",
+ * never free text from the error, so the reason is safe to show and log.
+ */
+function failureCode(error: unknown): string | null {
+  for (let current = error, depth = 0; current && typeof current === "object" && depth < 3; depth++) {
+    const { code, name, message } = current as { code?: unknown; name?: unknown; message?: unknown };
+    if (typeof code === "string" && /^[A-Z][A-Z0-9_]{1,63}$/.test(code)) return code;
+    if (name === "TimeoutError" || message === "timeout") return "timeout";
+    current = (current as { cause?: unknown }).cause;
+  }
+  return null;
+}
+
 function decodeJson(segment: string): Record<string, unknown> {
   const value: unknown = JSON.parse(Buffer.from(segment, "base64url").toString("utf8"));
   if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error("not an object");
@@ -102,8 +116,9 @@ export function createProviderIdClient(
   async function request(url: string, init?: RequestInit): Promise<Response> {
     try {
       return await fetcher(url, { ...init, signal: AbortSignal.timeout(TIMEOUT_MS) });
-    } catch {
-      throw new ProviderUnavailableError("unreachable");
+    } catch (error) {
+      const code = failureCode(error);
+      throw new ProviderUnavailableError(code ? `unreachable: ${code}` : "unreachable");
     }
   }
 

@@ -199,6 +199,34 @@ describe("Provider ID client", () => {
   });
 });
 
+describe("unavailable reasons", () => {
+  const failing = (error: unknown) => async () => {
+    throw error;
+  };
+  const reasonOf = async (error: unknown) => {
+    try {
+      await client(failing(error)).check();
+    } catch (caught) {
+      return (caught as ProviderUnavailableError).reason;
+    }
+    throw new Error("expected a failure");
+  };
+
+  it("names the network or certificate error code so the admin can fix the right thing", async () => {
+    expect(await reasonOf(Object.assign(new Error("getaddrinfo"), { code: "ENOTFOUND" }))).toBe("unreachable: ENOTFOUND");
+    expect(await reasonOf(new TypeError("fetch failed", { cause: Object.assign(new Error("x"), { code: "UNABLE_TO_VERIFY_LEAF_SIGNATURE" }) }))).toBe(
+      "unreachable: UNABLE_TO_VERIFY_LEAF_SIGNATURE",
+    );
+    expect(await reasonOf(new Error("timeout"))).toBe("unreachable: timeout");
+    expect(await reasonOf(new DOMException("signal timed out", "TimeoutError"))).toBe("unreachable: timeout");
+  });
+
+  it("never copies free text from the error into the reason", async () => {
+    expect(await reasonOf(new Error("secret-ish text https://x/?a=b"))).toBe("unreachable");
+    expect(await reasonOf(Object.assign(new Error("x"), { code: "bad code with spaces" }))).toBe("unreachable");
+  });
+});
+
 describe("connection check", () => {
   it("reads discovery and counts the signing keys", async () => {
     const { fetcher } = fakeIssuer();
