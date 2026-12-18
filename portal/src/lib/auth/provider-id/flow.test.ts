@@ -103,11 +103,12 @@ describe("Provider ID flow: start", () => {
 
   it("reports an unreachable Membership Portal as unavailable", async () => {
     const ctx = setup();
+    const warnings: string[] = [];
     const flow = createProviderIdFlow({
       active: async () => ACTIVE,
       clientFor: () => ({
         authorizationUrl: async () => {
-          throw new ProviderUnavailableError("unreachable");
+          throw new ProviderUnavailableError("unreachable: ENOTFOUND");
         },
         exchange: async () => ({ issuer: "", subject: "" }),
         check: async () => ({ keys: 0 }),
@@ -120,8 +121,11 @@ describe("Provider ID flow: start", () => {
       audit: createAuditLog(ctx.auditStore),
       sessionSecret: SECRET,
       clock: () => NOW,
+      warn: (message) => warnings.push(message),
     });
     expect(await flow.start("login")).toEqual({ status: "provider_unavailable" });
+    // The page only says "temporarily unavailable"; the server log keeps the cause for the admin.
+    expect(warnings).toEqual(["Provider ID unavailable (login start): unreachable: ENOTFOUND"]);
   });
 });
 

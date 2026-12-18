@@ -41,6 +41,8 @@ export interface ProviderIdFlowDeps {
   audit: AuditLog;
   sessionSecret: string;
   clock?: () => Date;
+  /** Server log for why the Membership Portal was unavailable; the page shows only a generic message. */
+  warn?: (message: string) => void;
 }
 
 function sameText(a: string, b: string): boolean {
@@ -49,7 +51,19 @@ function sameText(a: string, b: string): boolean {
   return x.length === y.length && timingSafeEqual(x, y);
 }
 
-export function createProviderIdFlow({ active, clientFor, auth, audit, sessionSecret, clock = () => new Date() }: ProviderIdFlowDeps) {
+export function createProviderIdFlow({
+  active,
+  clientFor,
+  auth,
+  audit,
+  sessionSecret,
+  clock = () => new Date(),
+  warn = (message) => console.warn(message),
+}: ProviderIdFlowDeps) {
+  // The reason is a fixed code from the client (never a secret, code or token).
+  const unavailable = (purpose: Purpose, step: string, error: ProviderUnavailableError) =>
+    warn(`Provider ID unavailable (${purpose} ${step}): ${error.reason}`);
+
   async function refuse(purpose: Purpose, reason: FlowFailure, context: { ip: string; correlationId: string }): Promise<CallbackResult> {
     // Neither the code nor anything from the ID token goes into the audit trail.
     await audit.append({
@@ -74,7 +88,10 @@ export function createProviderIdFlow({ active, clientFor, auth, audit, sessionSe
       try {
         url = await clientFor(settings).authorizationUrl({ state, nonce, verifier });
       } catch (error) {
-        if (error instanceof ProviderUnavailableError) return { status: "provider_unavailable" };
+        if (error instanceof ProviderUnavailableError) {
+          unavailable(purpose, "start", error);
+          return { status: "provider_unavailable" };
+        }
         throw error;
       }
       const cookie = sealTransaction({ state, nonce, verifier, purpose, ...(sessionId ? { sessionId } : {}) }, sessionSecret, clock());
@@ -99,7 +116,10 @@ export function createProviderIdFlow({ active, clientFor, auth, audit, sessionSe
         claims = await clientFor(settings).exchange({ code: query.code, verifier: tx.verifier, nonce: tx.nonce });
       } catch (error) {
         if (error instanceof ProviderRejectedError) return refuse(purpose, "provider_rejected", context);
-        if (error instanceof ProviderUnavailableError) return refuse(purpose, "provider_unavailable", context);
+        if (error instanceof ProviderUnavailableError) {
+          unavailable(purpose, "callback", error);
+          return refuse(purpose, "provider_unavailable", context);
+        }
         throw error;
       }
 
