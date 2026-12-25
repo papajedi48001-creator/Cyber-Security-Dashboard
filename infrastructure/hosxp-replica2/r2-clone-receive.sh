@@ -24,6 +24,13 @@ done
 [ -s /root/.r2-repl.pass ] || { log "no replication password: copy r2-handoff.txt from the master first"; exit 1; }
 PASS=$(cat /root/.r2-repl.pass)
 
+# A failed earlier run may have left MariaDB stopped with an empty datadir: make a fresh, empty server again.
+if ! systemctl is-active -q "$SERVICE" && [ -z "$(ls -A "$DATADIR" 2>/dev/null)" ]; then
+  log "datadir is empty (earlier run stopped part-way): creating a fresh empty server"
+  mariadb-install-db --user=mysql --datadir="$DATADIR" --skip-test-db >/dev/null
+  chown -R mysql:mysql "$DATADIR"; command -v restorecon >/dev/null && restorecon -R "$DATADIR" || true
+  systemctl start "$SERVICE"
+fi
 log "checks"
 SID=$(mariadb -N -e "SELECT @@server_id")
 case "$SID" in 1|154|1001) log "server_id $SID is taken by another server; run r2-vm-setup.sh"; exit 1;; esac
@@ -48,7 +55,12 @@ close_fw() { [ "$FW" = 1 ] && firewall-cmd --remove-rich-rule="$RULE" >/dev/null
 trap close_fw EXIT
 
 log "waiting for $SOURCE_IP on port $R2_PORT (start r2-clone-send.sh there now)"
-ncat --ssl -l --allow "$SOURCE_IP" --recv-only "$R2_PORT" | mbstream -x -C "$DATADIR"
+# Own throw-away certificate: ncat's built-in one uses SHA-1, which AlmaLinux 9 refuses ("invalid digest").
+TLS=$(mktemp -d); trap 'close_fw; rm -rf "$TLS"' EXIT
+openssl req -x509 -newkey rsa:2048 -sha256 -nodes -days 2 -subj "/CN=$(hostname)" \
+  -keyout "$TLS/key.pem" -out "$TLS/cert.pem" 2>/dev/null
+ncat --ssl --ssl-cert "$TLS/cert.pem" --ssl-key "$TLS/key.pem" -l --allow "$SOURCE_IP" --recv-only "$R2_PORT" \
+  | mbstream -x -C "$DATADIR"
 close_fw
 [ -f "$DATADIR/xtrabackup_checkpoints" ] || { log "stream incomplete: no xtrabackup_checkpoints"; exit 1; }
 log "received $(du -sh "$DATADIR" | cut -f1)"
