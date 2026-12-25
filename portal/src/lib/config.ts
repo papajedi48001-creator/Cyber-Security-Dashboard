@@ -37,6 +37,8 @@ export interface PortalConfig {
   replicaConnections: { portalConnection: string | null; hosxpConnection?: string };
   /** Bearer token the Replica Reporters send with each report (ADR 0016); reports are refused without it. */
   replicaReportToken?: string;
+  /** PROVIDER_ID_HEALTH_URL / PROVIDER_ID_API_URL: MOPH ID and Provider ID hosts for the browser tests' fake only (ADR 0021). */
+  providerIdEndpoints: { healthUrl?: string; apiUrl?: string };
 }
 
 /** Thrown at startup. Names the variables at fault and never includes their values. */
@@ -49,6 +51,16 @@ export class ConfigError extends Error {
 
 const MIN_SECRET_LENGTH = 32;
 const MAX_POLL_INTERVAL_SECONDS = 60;
+
+/** https, or plain http to this machine only (a test stand-in never sends secrets off the host). */
+function isHttpsOrLoopbackUrl(value: string): boolean {
+  try {
+    const url = new URL(value);
+    return url.protocol === "https:" || (url.protocol === "http:" && ["127.0.0.1", "localhost", "[::1]"].includes(url.hostname));
+  } catch {
+    return false;
+  }
+}
 
 function isHttpsUrl(value: string): boolean {
   try {
@@ -176,6 +188,14 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
   if (replicaReportToken && !/^[A-Za-z0-9_-]{32,128}$/.test(replicaReportToken))
     fail("REPLICA_REPORT_TOKEN", "must be 32-128 letters, digits, _ or - (openssl rand -hex 32)");
 
+  const providerIdEndpoints: { healthUrl?: string; apiUrl?: string } = {};
+  for (const [name, field] of [["PROVIDER_ID_HEALTH_URL", "healthUrl"], ["PROVIDER_ID_API_URL", "apiUrl"]] as const) {
+    const value = env[name]?.trim();
+    if (!value) continue;
+    if (!isHttpsOrLoopbackUrl(value)) fail(name, "must be an https:// URL (http:// only to 127.0.0.1 or localhost)");
+    else providerIdEndpoints[field] = value.replace(/\/+$/, "");
+  }
+
   if (problems.length) throw new ConfigError(variables, problems);
 
   return {
@@ -184,6 +204,7 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
     totpEncryptionKey,
     settingsEncryptionKey,
     portalBaseUrl: portalBaseUrl.replace(/\/$/, ""),
+    providerIdEndpoints,
     trustedNetworks,
     timeZone: "Asia/Bangkok",
     wazuh: {

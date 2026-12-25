@@ -1,20 +1,20 @@
-// Provider ID Login (ADR 0012) end to end, against a fake Membership Portal with synthetic member IDs.
+// Provider ID Login (ADR 0012, ADR 0021) end to end, against a fake MOPH ID + Provider ID with synthetic account IDs.
 import { PrismaClient } from "@prisma/client";
 import { expect, test } from "@playwright/test";
 import { totpAt } from "../src/lib/auth/totp";
 import { E2E_ENV, E2E_TOTP_SECRETS, E2E_USERS, storageFile } from "./env";
-import { startFakeMembershipPortal, type FakeMembershipPortal } from "./fake-membership-portal";
+import { startFakeMophId, type FakeMophId } from "./fake-moph-id";
 
-const memberId = `e2e-member-${Date.now().toString(36)}`;
+const memberId = `e2e-account-${Date.now().toString(36)}`;
 const newMemberId = `e2e-new-${Date.now().toString(36)}`;
 const newUsername = `e2e.new.${Date.now().toString(36)}`;
 const prisma = new PrismaClient({ datasources: { db: { url: E2E_ENV.DATABASE_URL } } });
-let membership: FakeMembershipPortal;
+let ministry: FakeMophId;
 
 test.describe.configure({ mode: "serial" });
 
 test.beforeAll(async () => {
-  membership = await startFakeMembershipPortal("http://localhost:3100");
+  ministry = await startFakeMophId("http://localhost:3100");
   await prisma.providerIdSetting.deleteMany();
   await prisma.externalIdentity.deleteMany({ where: { user: { username: E2E_USERS.opB.username } } });
 });
@@ -25,7 +25,7 @@ test.afterAll(async () => {
   await prisma.accessRequest.deleteMany({ where: { subject: newMemberId } });
   await prisma.user.deleteMany({ where: { username: newUsername } });
   await prisma.$disconnect();
-  await membership.close();
+  await ministry.close();
 });
 
 test("hides Provider ID Login until it is enabled", async ({ page, request }) => {
@@ -42,22 +42,19 @@ test("a pending MFA page without a challenge sends the user back to login", asyn
 test.describe("as Security Administrator", () => {
   test.use({ storageState: storageFile("admin") });
 
-  test("configures Provider ID like the other hospital systems and tests the connection", async ({ page }) => {
+  test("configures the MOPH ID and Provider ID clients like BackOffice and tests the connection", async ({ page }) => {
     await page.goto("/settings/provider-id");
     await expect(page.getByLabel("Callback URL")).toHaveValue(`${E2E_ENV.PORTAL_BASE_URL}/login/provider-id/callback`);
-    await page.getByLabel("ที่อยู่ portal").fill(membership.issuer);
-    await page.getByLabel("Client ID").fill(membership.clientId);
-    await page.getByLabel("ใบรับรอง CA ของ portal").fill(membership.caCertPem);
-    await page.getByRole("button", { name: "ทดสอบติดต่อ portal" }).click();
-    await expect(page.getByText(/ติดต่อ portal ได้/)).toBeVisible();
+    await page.getByLabel("Client ID ของ MOPH ID").fill(ministry.healthClientId);
+    await page.getByLabel("Client ID ของ Provider ID").fill(ministry.providerClientId);
+    await page.getByRole("button", { name: "ทดสอบติดต่อ MOPH ID และ Provider ID" }).click();
+    await expect(page.getByText(/ติดต่อได้ทั้ง MOPH ID และ Provider ID/)).toBeVisible();
     // The typed values survive the test.
-    await expect(page.getByLabel("ที่อยู่ portal")).toHaveValue(membership.issuer);
-
-    await page.getByRole("button", { name: "สร้าง secret ใหม่" }).click();
-    await expect(page.getByText("แสดงครั้งเดียว")).toBeVisible();
+    await expect(page.getByLabel("Client ID ของ MOPH ID")).toHaveValue(ministry.healthClientId);
 
     await page.getByLabel("เปิดใช้").check();
-    await page.getByLabel("Client secret", { exact: true }).fill(membership.clientSecret);
+    await page.getByLabel("Client secret ของ MOPH ID").fill(ministry.healthClientSecret);
+    await page.getByLabel("Secret key ของ Provider ID").fill(ministry.providerSecretKey);
     await page.getByRole("button", { name: "บันทึก" }).click();
     await expect(page.getByText("บันทึกแล้ว")).toBeVisible();
     await page.reload();
@@ -69,17 +66,17 @@ test.describe("as Security Operator", () => {
   test.use({ storageState: storageFile("opB"), ignoreHTTPSErrors: true });
 
   test("links their own Provider ID from My account", async ({ page }) => {
-    membership.signInAs(memberId);
+    ministry.signInAs(memberId);
     await page.goto("/account");
     await expect(page.getByText("ยังไม่ได้ผูก Provider ID")).toBeVisible();
     await page.getByRole("link", { name: "ผูก Provider ID" }).click();
     await expect(page).toHaveURL(/\/account\?provider_id=linked$/);
-    await expect(page.getByText("ผูกกับ Provider ID ผ่าน portal แล้ว")).toBeVisible();
+    await expect(page.getByText("ผูกกับ Provider ID แล้ว")).toBeVisible();
   });
 });
 
 test("signs in with Provider ID and the Portal TOTP code", async ({ browser }) => {
-  membership.signInAs(memberId);
+  ministry.signInAs(memberId);
   // Setup used this user's current TOTP step; clear it so the code below is not a replay.
   await prisma.user.update({ where: { username: E2E_USERS.opB.username }, data: { lastTotpStep: null } });
   const context = await browser.newContext({ extraHTTPHeaders: { "x-real-ip": "192.0.2.10" }, ignoreHTTPSErrors: true });
@@ -95,7 +92,7 @@ test("signs in with Provider ID and the Portal TOTP code", async ({ browser }) =
 });
 
 test("turns a first sign-in into an access request", async ({ browser }) => {
-  membership.signInAs(newMemberId);
+  ministry.signInAs(newMemberId);
   const context = await browser.newContext({ extraHTTPHeaders: { "x-real-ip": "192.0.2.10" }, ignoreHTTPSErrors: true });
   const page = await context.newPage();
   await page.goto("/login");
@@ -120,14 +117,14 @@ test.describe("as Security Administrator, approving", () => {
 
     await page.goto("/settings/provider-id");
     await page.getByLabel("ถามรหัส MFA ของ Portal").uncheck();
-    await expect(page.getByText("เครื่องที่ใช้ร่วมกันต้องออกจากระบบ portal")).toBeVisible();
+    await expect(page.getByText("เครื่องที่ใช้ร่วมกันต้องออกจากระบบ MOPH ID")).toBeVisible();
     await page.getByRole("button", { name: "บันทึก" }).click();
     await expect(page.getByText("บันทึกแล้ว")).toBeVisible();
   });
 });
 
 test("signs the approved member straight in when Portal MFA is off", async ({ browser }) => {
-  membership.signInAs(newMemberId);
+  ministry.signInAs(newMemberId);
   const context = await browser.newContext({ extraHTTPHeaders: { "x-real-ip": "192.0.2.10" }, ignoreHTTPSErrors: true });
   const page = await context.newPage();
   await page.goto("/login");

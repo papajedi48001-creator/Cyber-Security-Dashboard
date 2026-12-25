@@ -1,41 +1,56 @@
 "use client";
 
 import { useActionState, useState } from "react";
-import { checkConnectionAction, generateSecretAction, saveProviderIdAction, type SettingsState } from "./actions";
+import { checkConnectionAction, saveProviderIdAction, type SettingsState } from "./actions";
 
 export interface ProviderIdFormValues {
   enabled: boolean;
-  issuer: string;
-  clientId: string;
-  hasClientSecret: boolean;
-  caCertPem: string;
+  /** "" follows the server's PROVIDER_ID_ENV. */
+  environment: "" | "prd" | "uat";
+  healthClientId: string;
+  providerClientId: string;
+  hasHealthClientSecret: boolean;
+  hasProviderSecretKey: boolean;
   portalMfa: boolean;
   redirectUri: string;
+  /** PROVIDER_ID_* on the server (as BackOffice reads them); a blank field on this page uses them. */
+  serverDefaults: {
+    environment: "prd" | "uat" | null;
+    healthClientId: string | null;
+    healthClientSecret: boolean;
+    providerClientId: string | null;
+    providerSecretKey: boolean;
+  };
   ready: boolean;
 }
 
-const CLIENT_NAME = "Security Operations Portal";
+const HOSTS = {
+  prd: "moph.id.th และ provider.id.th",
+  uat: "uat-moph.id.th และ uat-provider.id.th",
+} as const;
 
 export function ProviderIdForm({ csrf, values }: { csrf: string; values: ProviderIdFormValues }) {
   const [saved, save, saving] = useActionState<SettingsState, FormData>(saveProviderIdAction, {});
-  const [generated, generate, generating] = useActionState<SettingsState, FormData>(generateSecretAction, {});
   const [checked, check, checking] = useActionState<SettingsState, FormData>(checkConnectionAction, {});
-  // Controlled, so a test or a new secret does not reset what the admin has typed.
+  // Controlled, so a connection test does not reset what the admin has typed.
   const [enabled, setEnabled] = useState(values.enabled);
-  const [issuer, setIssuer] = useState(values.issuer);
-  const [clientIdText, setClientId] = useState(values.clientId);
-  const [caCertPem, setCaCertPem] = useState(values.caCertPem);
+  const [environment, setEnvironment] = useState(values.environment);
+  const [healthClientId, setHealthClientId] = useState(values.healthClientId);
+  const [providerClientId, setProviderClientId] = useState(values.providerClientId);
   const [portalMfa, setPortalMfa] = useState(values.portalMfa);
-  const clientId = clientIdText || "security-portal";
+  const server = values.serverDefaults;
+  const secretPlaceholder = (set: boolean, fromServer: boolean) =>
+    set ? "•••••••• (ตั้งไว้แล้ว เว้นว่าง = ใช้ค่าเดิม)" : fromServer ? "เว้นว่าง = ใช้ค่าจาก PROVIDER_ID_* ของเซิร์ฟเวอร์" : "ยังไม่ได้ตั้ง";
+  const shownEnvironment = environment || server.environment || "prd";
   return (
     <form className="stack">
       <input type="hidden" name="csrf" value={csrf} />
 
       <section className="card">
-        <h2>เข้าสู่ระบบด้วย Provider ID (ผ่าน portal)</h2>
+        <h2>เข้าสู่ระบบด้วย Provider ID</h2>
         <p className="muted">
-          ผู้ใช้กดปุ่ม Provider ID ที่หน้าเข้าสู่ระบบ แล้ว portal ของโรงพยาบาลเป็นคนยืนยันตัวตน ผู้ที่เข้าครั้งแรกจะเป็นคำขอเข้าใช้งาน
-          รอผู้ดูแลอนุมัติในหน้าผู้ใช้ ต้องลงทะเบียนระบบนี้ไว้ที่ portal ด้วย Client ID, secret และ Callback URL ชุดเดียวกับข้างล่าง
+          ผู้ใช้กดปุ่ม Provider ID ที่หน้าเข้าสู่ระบบ แล้วยืนยันตัวตนที่ MOPH ID ของกระทรวง ผู้ที่เข้าครั้งแรกจะเป็นคำขอเข้าใช้งาน
+          รอผู้ดูแลอนุมัติในหน้าผู้ใช้ ใช้ client ของ MOPH ID และ Provider ID ชุดเดียวกับ BackOffice ได้ ถ้าเพิ่ม Callback URL ข้างล่างที่ MOPH ID แล้ว
         </p>
         <label style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
           <input type="checkbox" name="enabled" checked={enabled} onChange={(e) => setEnabled(e.target.checked)} style={{ width: "auto" }} />
@@ -48,61 +63,71 @@ export function ProviderIdForm({ csrf, values }: { csrf: string; values: Provide
         </label>
         {!portalMfa && (
           <p className="state-warn" role="note">
-            ปิด MFA ของ Portal แล้ว การเข้าด้วย Provider ID ใช้การยืนยันตัวตนของ portal อย่างเดียว portal จำการเข้าระบบไว้ในเบราว์เซอร์
-            เครื่องที่ใช้ร่วมกันต้องออกจากระบบ portal ทุกครั้ง ไม่เช่นนั้นคนถัดไปจะเข้าในชื่อคนก่อนได้
+            ปิด MFA ของ Portal แล้ว การเข้าด้วย Provider ID ใช้การยืนยันตัวตนของ MOPH ID อย่างเดียว MOPH ID จำการเข้าระบบไว้ในเบราว์เซอร์
+            เครื่องที่ใช้ร่วมกันต้องออกจากระบบ MOPH ID ทุกครั้ง ไม่เช่นนั้นคนถัดไปจะเข้าในชื่อคนก่อนได้
           </p>
         )}
         <label>
-          ที่อยู่ portal
-          <input name="issuer" value={issuer} onChange={(e) => setIssuer(e.target.value)} placeholder="https://aut-waritch-hosp.moph.go.th" inputMode="url" />
+          สภาพแวดล้อม
+          <select
+            name="environment"
+            value={environment}
+            onChange={(e) => setEnvironment(e.target.value === "uat" ? "uat" : e.target.value === "prd" ? "prd" : "")}
+          >
+            {server.environment && <option value="">ตามเซิร์ฟเวอร์ ({server.environment})</option>}
+            <option value="prd">prd (ใช้งานจริง)</option>
+            <option value="uat">uat (ทดสอบ)</option>
+          </select>
         </label>
         <label>
-          Client ID
-          <input name="clientId" value={clientIdText} onChange={(e) => setClientId(e.target.value)} placeholder="security-portal" pattern="[A-Za-z0-9._\-]{1,64}" />
-        </label>
-        <label>
-          Callback URL (ใส่ค่านี้ที่ portal ตั้งจาก PORTAL_BASE_URL)
+          Callback URL (ลงทะเบียนค่านี้ที่ MOPH ID ตั้งจาก PORTAL_BASE_URL)
           <input readOnly value={values.redirectUri} aria-label="Callback URL" />
         </label>
       </section>
 
       <section className="card">
-        <h2>Client secret</h2>
+        <h2>MOPH ID</h2>
         <label>
-          Client secret
+          Client ID ของ MOPH ID
           <input
-            name="clientSecret"
-            type="password"
-            autoComplete="new-password"
-            placeholder={values.hasClientSecret ? "•••••••• (ตั้งไว้แล้ว เว้นว่าง = ใช้ค่าเดิม)" : "ยังไม่ได้ตั้ง วาง secret หรือกดสร้างใหม่"}
+            name="healthClientId"
+            value={healthClientId}
+            onChange={(e) => setHealthClientId(e.target.value)}
+            autoComplete="off"
+            placeholder={server.healthClientId ? `เว้นว่าง = ${server.healthClientId} (จากเซิร์ฟเวอร์)` : undefined}
           />
         </label>
-        <div>
-          <button className="secondary" type="submit" formAction={generate} disabled={generating}>
-            สร้าง secret ใหม่
-          </button>
-        </div>
-        {generated.newSecret && (
-          <div className="card state-warn" role="status">
-            <p>
-              secret ใหม่ถูกบันทึกแล้ว และ secret เดิมใช้ไม่ได้ทันที คัดลอกไปวางที่ portal ตอนนี้ <strong>แสดงครั้งเดียว</strong> ห้ามส่งผ่านแชทหรืออีเมล
-            </p>
-            <p>
-              <code style={{ wordBreak: "break-all" }}>{generated.newSecret}</code>
-            </p>
-          </div>
-        )}
+        <label>
+          Client secret ของ MOPH ID
+          <input name="healthClientSecret" type="password" autoComplete="new-password" placeholder={secretPlaceholder(values.hasHealthClientSecret, server.healthClientSecret)} />
+        </label>
+      </section>
+
+      <section className="card">
+        <h2>Provider ID</h2>
+        <label>
+          Client ID ของ Provider ID
+          <input
+            name="providerClientId"
+            value={providerClientId}
+            onChange={(e) => setProviderClientId(e.target.value)}
+            autoComplete="off"
+            placeholder={server.providerClientId ? `เว้นว่าง = ${server.providerClientId} (จากเซิร์ฟเวอร์)` : undefined}
+          />
+        </label>
+        <label>
+          Secret key ของ Provider ID
+          <input name="providerSecretKey" type="password" autoComplete="new-password" placeholder={secretPlaceholder(values.hasProviderSecretKey, server.providerSecretKey)} />
+        </label>
+        <p className="muted">secret ทั้งสองถูกเข้ารหัสก่อนเก็บ และไม่แสดงอีก ห้ามส่งผ่านแชทหรืออีเมล</p>
       </section>
 
       <section className="card">
         <h2>การเชื่อมต่อ</h2>
-        <label>
-          ใบรับรอง CA ของ portal (ไม่บังคับ ใช้เมื่อ portal ใช้ certificate ภายใน)
-          <textarea name="caCertPem" rows={4} value={caCertPem} onChange={(e) => setCaCertPem(e.target.value)} placeholder="-----BEGIN CERTIFICATE-----" />
-        </label>
+        <p className="muted">เครื่อง Portal ต้องออก https ไปที่ {HOSTS[shownEnvironment]} ได้ และเบราว์เซอร์ของผู้ใช้ต้องเปิด MOPH ID ได้</p>
         <div>
           <button className="secondary" type="submit" formAction={check} disabled={checking}>
-            ทดสอบติดต่อ portal
+            ทดสอบติดต่อ MOPH ID และ Provider ID
           </button>
         </div>
         {checked.check && (
@@ -111,41 +136,14 @@ export function ProviderIdForm({ csrf, values }: { csrf: string; values: Provide
           </p>
         )}
         <details>
-          <summary>ลงทะเบียน Security Operations Portal ที่ portal</summary>
+          <summary>ลงทะเบียน Callback URL กับ MOPH ID</summary>
           <p>
-            แอดมินของ portal เปิด <strong>ตั้งค่าการเข้าสู่ระบบ → ระบบที่เชื่อม</strong> แล้วใส่ค่าเหล่านี้
+            ขอให้ผู้ดูแล client ของ MOPH ID เพิ่ม Callback URL นี้ ต่อจาก callback เดิม ห้ามลบ callback ของระบบอื่น (Wi-Fi portal, BackOffice)
           </p>
-          <table>
-            <tbody>
-              <tr>
-                <th>ชื่อระบบ</th>
-                <td>{CLIENT_NAME}</td>
-              </tr>
-              <tr>
-                <th>Client ID</th>
-                <td>
-                  <code>{clientId}</code>
-                </td>
-              </tr>
-              <tr>
-                <th>Callback URL</th>
-                <td>
-                  <code>{values.redirectUri}</code>
-                </td>
-              </tr>
-              <tr>
-                <th>Client secret</th>
-                <td>secret เดียวกับที่ตั้งไว้ที่นี่</td>
-              </tr>
-            </tbody>
-          </table>
-          <p className="muted">หรือใช้คำสั่งบนเซิร์ฟเวอร์ portal:</p>
-          <pre>{`sudo /usr/local/sbin/hospital-backoffice-sso-config add-app --name security-portal \\
-  --client-id ${clientId} \\
-  --redirect-uri '${values.redirectUri}'`}</pre>
-          <p className="muted">
-            เครื่อง Security Operations Portal ต้องอยู่ใน nginx allow list ของ portal และ resolve ชื่อ portal ได้ ผู้ใช้ต้องมีสถานะอนุมัติใน portal
+          <p>
+            <code style={{ wordBreak: "break-all" }}>{values.redirectUri}</code>
           </p>
+          <p className="muted">ถ้าเพิ่มใน client เดิมไม่ได้ ให้ขอ client ใหม่ทั้ง MOPH ID และ Provider ID แล้วใส่ค่าที่ได้ในหน้านี้</p>
         </details>
       </section>
 

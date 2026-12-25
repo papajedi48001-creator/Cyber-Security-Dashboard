@@ -1,212 +1,143 @@
-import { generateKeyPairSync, sign, type KeyObject } from "node:crypto";
 import { describe, expect, it } from "vitest";
-import {
-  codeChallenge,
-  createProviderIdClient,
-  newPkceVerifier,
-  ProviderRejectedError,
-  ProviderUnavailableError,
-} from "./client";
+import { createProviderIdClient, ProviderRejectedError, ProviderUnavailableError } from "./client";
 
-const ISSUER = "https://members.hospital.example";
+// Synthetic values only; the hosts stand in for MOPH ID and Provider ID (ADR 0021).
 const SETTINGS = {
-  issuer: ISSUER,
-  clientId: "security-portal",
-  clientSecret: "test-client-secret-not-real-0000000000",
-  redirectUri: "https://portal.hospital.example/auth/provider-id/callback",
+  healthUrl: "https://health.example",
+  apiUrl: "https://provider.example",
+  healthClientId: "health-client",
+  healthClientSecret: "health-secret-not-real",
+  providerClientId: "provider-client",
+  providerSecretKey: "provider-secret-not-real",
+  redirectUri: "https://portal.hospital.example/login/provider-id/callback",
 };
-const NOW = new Date("2026-12-08T05:00:00Z");
-const nowSeconds = NOW.getTime() / 1000;
-
-const b64url = (value: Buffer | string) => Buffer.from(value).toString("base64url");
-
-function keyPair(kid: string) {
-  const { privateKey, publicKey } = generateKeyPairSync("ec", { namedCurve: "P-256" });
-  return { kid, privateKey, jwk: { ...publicKey.export({ format: "jwk" }), kid, alg: "ES256", use: "sig" } };
-}
-
-function idToken(key: { kid: string; privateKey: KeyObject }, claims: Record<string, unknown> = {}, header: Record<string, unknown> = {}) {
-  const head = b64url(JSON.stringify({ alg: "ES256", kid: key.kid, typ: "JWT", ...header }));
-  const body = b64url(
-    JSON.stringify({
-      iss: ISSUER,
-      aud: SETTINGS.clientId,
-      sub: "member-123",
-      iat: nowSeconds,
-      exp: nowSeconds + 300,
-      nonce: "nonce-1",
-      auth_time: nowSeconds - 60,
-      name: "Synthetic Staff",
-      preferred_username: "synthetic.staff",
-      ...claims,
-    }),
-  );
-  const signature = sign("sha256", Buffer.from(`${head}.${body}`), { key: key.privateKey, dsaEncoding: "ieee-p1363" });
-  return `${head}.${body}.${b64url(signature)}`;
-}
 
 interface Call {
   url: string;
   init?: RequestInit;
 }
 
-function fakeIssuer(options: { token?: string | (() => string); tokenStatus?: number; jwks?: () => object[]; down?: boolean } = {}) {
+type Answer = { status?: number; body?: unknown; raw?: string } | Error;
+
+function fakeMinistry(answers: Partial<Record<"health" | "service" | "profile", Answer>> = {}) {
   const calls: Call[] = [];
-  const key = keyPair("k1");
-  const jwks = options.jwks ?? (() => [key.jwk]);
+  const reply = (answer: Answer | undefined, fallback: unknown) => {
+    if (answer instanceof Error) throw answer;
+    const status = answer?.status ?? 200;
+    const body = answer?.raw ?? JSON.stringify(answer?.body ?? fallback);
+    return new Response(body, { status, headers: { "content-type": "application/json" } });
+  };
   const fetcher = async (input: string | URL | Request, init?: RequestInit) => {
     const url = String(input);
     calls.push({ url, init });
-    if (options.down) throw new TypeError("fetch failed");
-    const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
-    if (url === `${ISSUER}/.well-known/openid-configuration`)
-      return json({
-        issuer: ISSUER,
-        authorization_endpoint: `${ISSUER}/oidc/authorize`,
-        token_endpoint: `${ISSUER}/oidc/token`,
-        jwks_uri: `${ISSUER}/oidc/jwks`,
-        id_token_signing_alg_values_supported: ["ES256"],
-        code_challenge_methods_supported: ["S256"],
+    if (url === `${SETTINGS.healthUrl}/api/v1/token`) return reply(answers.health, { access_token: "health-token", token_type: "Bearer" });
+    if (url === `${SETTINGS.apiUrl}/api/v1/services/token`)
+      return reply(answers.service, { status: 200, message: "OK", data: { access_token: "service-token" } });
+    if (url === `${SETTINGS.apiUrl}/api/v1/services/profile`)
+      return reply(answers.profile, {
+        status: 200,
+        data: { account_id: "acc-0001", firstname_th: "ทดสอบ", lastname_th: "ระบบ", hash_cid: "a".repeat(64), organization: [{ hcode: "00000" }] },
       });
-    if (url === `${ISSUER}/oidc/jwks`) return json({ keys: jwks() });
-    if (url === `${ISSUER}/oidc/token`) {
-      if (options.tokenStatus && options.tokenStatus !== 200) return json({ error: "invalid_grant" }, options.tokenStatus);
-      const token = typeof options.token === "function" ? options.token() : options.token ?? idToken(key);
-      return json({ id_token: token, token_type: "Bearer", expires_in: 300 });
-    }
-    return json({ error: "not_found" }, 404);
+    return new Response("{}", { status: 404 });
   };
-  return { calls, key, fetcher: fetcher as typeof fetch };
+  return { calls, fetcher: fetcher as typeof fetch };
 }
 
-const client = (fetcher: typeof fetch) => createProviderIdClient(SETTINGS, { fetch: fetcher, clock: () => NOW });
+const client = (fetcher: typeof fetch) => createProviderIdClient(SETTINGS, { fetch: fetcher });
 
-describe("PKCE", () => {
-  it("makes a 43+ character verifier and its S256 challenge", () => {
-    const verifier = newPkceVerifier();
-    expect(verifier).toMatch(/^[A-Za-z0-9_-]{43,128}$/);
-    // Same value as the Membership Portal's check: base64url(SHA-256(verifier)) without padding.
-    expect(codeChallenge("v".repeat(43))).toBe("7w_YNF9DSfIdPf_pRjSq646_kPr-2-o9NAl16JGghdM");
-  });
-});
-
-describe("Provider ID client", () => {
-  it("builds the authorization URL from discovery with state, nonce and PKCE", async () => {
-    const { fetcher } = fakeIssuer();
-    const url = new URL(await client(fetcher).authorizationUrl({ state: "s1", nonce: "n1", verifier: "v".repeat(43) }));
-    expect(`${url.origin}${url.pathname}`).toBe(`${ISSUER}/oidc/authorize`);
+describe("Provider ID client (MOPH ID + Provider ID, ADR 0021)", () => {
+  it("sends the browser to MOPH ID with the client, the callback and the state", async () => {
+    const url = new URL(await client(fakeMinistry().fetcher).authorizationUrl({ state: "s1" }));
+    expect(`${url.origin}${url.pathname}`).toBe(`${SETTINGS.healthUrl}/oauth/redirect`);
     expect(Object.fromEntries(url.searchParams)).toEqual({
-      response_type: "code",
-      client_id: SETTINGS.clientId,
+      client_id: SETTINGS.healthClientId,
       redirect_uri: SETTINGS.redirectUri,
-      scope: "openid",
+      response_type: "code",
       state: "s1",
-      nonce: "n1",
-      code_challenge: codeChallenge("v".repeat(43)),
-      code_challenge_method: "S256",
     });
   });
 
-  it("exchanges the code with client_secret_basic and returns the verified identity", async () => {
-    const { fetcher, calls } = fakeIssuer();
-    // fakeIssuer signs with the key it publishes.
-    const identity = await client(fetcher).exchange({ code: "code-1", verifier: "v".repeat(43), nonce: "nonce-1" });
-    expect(identity).toEqual({ issuer: ISSUER, subject: "member-123", name: "Synthetic Staff", username: "synthetic.staff" });
-    const tokenCall = calls.find((c) => c.url.endsWith("/oidc/token"))!;
-    expect(tokenCall.init?.method).toBe("POST");
-    const headers = new Headers(tokenCall.init?.headers);
-    expect(headers.get("authorization")).toBe(`Basic ${Buffer.from(`${SETTINGS.clientId}:${SETTINGS.clientSecret}`).toString("base64")}`);
-    expect(Object.fromEntries(new URLSearchParams(String(tokenCall.init?.body)))).toEqual({
+  it("exchanges the code through MOPH ID and Provider ID and keeps only account_id and the Thai name", async () => {
+    const { fetcher, calls } = fakeMinistry();
+    const identity = await client(fetcher).exchange({ code: "code-1" });
+    expect(identity).toEqual({ issuer: SETTINGS.apiUrl, subject: "acc-0001", name: "ทดสอบ ระบบ" });
+
+    const [health, service, profile] = calls as [Call, Call, Call];
+    expect(health.init?.method).toBe("POST");
+    expect(new Headers(health.init?.headers).get("content-type")).toBe("application/x-www-form-urlencoded");
+    expect(Object.fromEntries(new URLSearchParams(String(health.init?.body)))).toEqual({
       grant_type: "authorization_code",
       code: "code-1",
-      code_verifier: "v".repeat(43),
       redirect_uri: SETTINGS.redirectUri,
+      client_id: SETTINGS.healthClientId,
+      client_secret: SETTINGS.healthClientSecret,
     });
+    expect(service.init?.method).toBe("POST");
+    expect(JSON.parse(String(service.init?.body))).toEqual({
+      client_id: SETTINGS.providerClientId,
+      secret_key: SETTINGS.providerSecretKey,
+      token_by: "Health ID",
+      token: "health-token",
+    });
+    expect(profile.init?.method).toBe("GET");
+    const headers = new Headers(profile.init?.headers);
+    expect(headers.get("authorization")).toBe("Bearer service-token");
+    expect(headers.get("client-id")).toBe(SETTINGS.providerClientId);
+    expect(headers.get("secret-key")).toBe(SETTINGS.providerSecretKey);
+    // Never follows a redirect to somewhere else with the secrets.
+    for (const call of calls) expect(call.init?.redirect).toBe("error");
+  });
+
+  it("accepts answers that are not wrapped in data, and a profile without a name", async () => {
+    const { fetcher } = fakeMinistry({ service: { body: { access_token: "service-token" } }, profile: { body: { account_id: " acc-0002 " } } });
+    expect(await client(fetcher).exchange({ code: "c" })).toEqual({ issuer: SETTINGS.apiUrl, subject: "acc-0002", name: undefined });
   });
 
   it.each([
-    ["another issuer", { iss: "https://evil.example" }],
-    ["another audience", { aud: "backoffice" }],
-    ["a different nonce", { nonce: "nonce-2" }],
-    ["an expired token", { exp: nowSeconds - 120 }],
-    ["a token issued in the future", { iat: nowSeconds + 600 }],
-    ["no subject", { sub: "" }],
-  ])("refuses %s", async (_label, claims) => {
-    const signer = keyPair("k1");
-    const { fetcher } = fakeIssuer({ token: () => idToken(signer, claims), jwks: () => [signer.jwk] });
-    await expect(client(fetcher).exchange({ code: "c", verifier: "v".repeat(43), nonce: "nonce-1" })).rejects.toBeInstanceOf(
-      ProviderRejectedError,
-    );
+    ["MOPH ID refuses the code", { health: { status: 400, body: { error: "invalid_grant" } } }],
+    ["Provider ID refuses the token", { service: { status: 401, body: { message: "Unauthorized" } } }],
+    ["the profile is refused", { profile: { status: 403, body: {} } }],
+    ["the profile has no account_id", { profile: { body: { data: { firstname_th: "ทดสอบ" } } } }],
+  ])("rejects when %s", async (_label, answers) => {
+    await expect(client(fakeMinistry(answers).fetcher).exchange({ code: "c" })).rejects.toBeInstanceOf(ProviderRejectedError);
   });
 
-  it("accepts an audience list that contains the client", async () => {
-    const signer = keyPair("k1");
-    const { fetcher } = fakeIssuer({ token: () => idToken(signer, { aud: [SETTINGS.clientId] }), jwks: () => [signer.jwk] });
-    await expect(client(fetcher).exchange({ code: "c", verifier: "v".repeat(43), nonce: "nonce-1" })).resolves.toMatchObject({
-      subject: "member-123",
-    });
+  it.each([
+    ["MOPH ID is down", { health: { status: 502, body: {} } }, "health 502"],
+    ["Provider ID answers HTML", { service: { raw: "<html>maintenance</html>" } }, "service malformed response"],
+    ["the service token has no access_token", { service: { body: { data: {} } } }, "service malformed response"],
+  ])("is unavailable when %s", async (_label, answers, reason) => {
+    const error = await client(fakeMinistry(answers).fetcher).exchange({ code: "c" }).catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(ProviderUnavailableError);
+    expect((error as ProviderUnavailableError).reason).toBe(reason);
   });
 
-  it("refuses a bad signature and any algorithm other than ES256", async () => {
-    const signer = keyPair("k1");
-    const published = keyPair("k1");
-    const forged = fakeIssuer({ token: () => idToken(signer), jwks: () => [published.jwk] }).fetcher;
-    await expect(client(forged).exchange({ code: "c", verifier: "v".repeat(43), nonce: "nonce-1" })).rejects.toBeInstanceOf(
-      ProviderRejectedError,
-    );
-    const none = fakeIssuer({ token: () => `${b64url('{"alg":"none","kid":"k1"}')}.${b64url('{"sub":"x"}')}.` }).fetcher;
-    await expect(client(none).exchange({ code: "c", verifier: "v".repeat(43), nonce: "nonce-1" })).rejects.toBeInstanceOf(
-      ProviderRejectedError,
-    );
+  it("names a fixed network error code, never free text", async () => {
+    const dns = Object.assign(new TypeError("fetch failed"), { cause: Object.assign(new Error("getaddrinfo ENOTFOUND moph.id.th"), { code: "ENOTFOUND" }) });
+    const error = await client(fakeMinistry({ health: dns }).fetcher).exchange({ code: "c" }).catch((e: unknown) => e);
+    expect((error as ProviderUnavailableError).reason).toBe("unreachable: ENOTFOUND");
+
+    const timeout = Object.assign(new Error("The operation was aborted due to timeout"), { name: "TimeoutError" });
+    const late = await client(fakeMinistry({ profile: timeout }).fetcher).exchange({ code: "c" }).catch((e: unknown) => e);
+    expect((late as ProviderUnavailableError).reason).toBe("unreachable: timeout");
   });
 
-  it("fetches the keys again once when the token names an unknown kid", async () => {
-    const oldKey = keyPair("old");
-    const newKey = keyPair("new");
-    let rotated = false;
-    const { fetcher, calls } = fakeIssuer({ token: () => idToken(newKey), jwks: () => (rotated ? [newKey.jwk] : [oldKey.jwk]) });
-    const c = client(fetcher);
-    await c.authorizationUrl({ state: "s", nonce: "n", verifier: "v".repeat(43) });
-    // Prime the key cache with the old key, then rotate.
-    await expect(c.exchange({ code: "c", verifier: "v".repeat(43), nonce: "nonce-1" })).rejects.toBeInstanceOf(ProviderRejectedError);
-    rotated = true;
-    await expect(c.exchange({ code: "c", verifier: "v".repeat(43), nonce: "nonce-1" })).resolves.toMatchObject({ subject: "member-123" });
-    expect(calls.filter((call) => call.url.endsWith("/oidc/jwks")).length).toBeGreaterThanOrEqual(2);
-  });
+  it("checks that both MOPH ID and Provider ID answer, whatever the status", async () => {
+    const calls: string[] = [];
+    const fetcher = (async (url: string) => {
+      calls.push(String(url));
+      return new Response("", { status: 404 });
+    }) as unknown as typeof fetch;
+    await expect(client(fetcher).check()).resolves.toEqual({ reached: [SETTINGS.healthUrl, SETTINGS.apiUrl] });
+    expect(calls).toEqual([`${SETTINGS.healthUrl}/`, `${SETTINGS.apiUrl}/`]);
 
-  it("reports a refused code as rejected and an unreachable issuer as unavailable", async () => {
-    const refused = fakeIssuer({ tokenStatus: 400 }).fetcher;
-    await expect(client(refused).exchange({ code: "c", verifier: "v".repeat(43), nonce: "nonce-1" })).rejects.toBeInstanceOf(
-      ProviderRejectedError,
-    );
-    const down = fakeIssuer({ down: true }).fetcher;
-    await expect(client(down).authorizationUrl({ state: "s", nonce: "n", verifier: "v".repeat(43) })).rejects.toBeInstanceOf(
-      ProviderUnavailableError,
-    );
-    const busy = fakeIssuer({ tokenStatus: 503 }).fetcher;
-    await expect(client(busy).exchange({ code: "c", verifier: "v".repeat(43), nonce: "nonce-1" })).rejects.toBeInstanceOf(
-      ProviderUnavailableError,
-    );
-  });
-
-  it("refuses a discovery document for another issuer", async () => {
-    const { fetcher } = fakeIssuer();
-    const wrong = createProviderIdClient({ ...SETTINGS, issuer: "https://members.hospital.example/other" }, { fetch: async (url: string | URL | Request, init?: RequestInit) => {
-      const response = await fetcher(String(url).replace("/other", ""), init);
-      return response;
-    }, clock: () => NOW });
-    await expect(wrong.authorizationUrl({ state: "s", nonce: "n", verifier: "v".repeat(43) })).rejects.toBeInstanceOf(ProviderUnavailableError);
-  });
-});
-
-describe("connection check", () => {
-  it("reads discovery and counts the signing keys", async () => {
-    const { fetcher } = fakeIssuer();
-    expect(await client(fetcher).check()).toEqual({ keys: 1 });
-  });
-
-  it("reports an issuer without keys or unreachable as unavailable", async () => {
-    await expect(client(fakeIssuer({ jwks: () => [] }).fetcher).check()).rejects.toBeInstanceOf(ProviderUnavailableError);
-    await expect(client(fakeIssuer({ down: true }).fetcher).check()).rejects.toBeInstanceOf(ProviderUnavailableError);
+    const down = (async (url: string) => {
+      if (String(url).startsWith(SETTINGS.apiUrl)) throw Object.assign(new TypeError("fetch failed"), { cause: { code: "ETIMEDOUT" } });
+      return new Response("", { status: 200 });
+    }) as unknown as typeof fetch;
+    const error = await client(down).check().catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(ProviderUnavailableError);
+    expect((error as ProviderUnavailableError).reason).toBe("unreachable: ETIMEDOUT");
+    expect((error as ProviderUnavailableError).host).toBe(SETTINGS.apiUrl);
   });
 });

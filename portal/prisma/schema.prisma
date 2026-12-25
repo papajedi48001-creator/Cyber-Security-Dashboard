@@ -53,8 +53,8 @@ model User {
   ownedIncidents   Incident[]        @relation("IncidentOwner")
 }
 
-// Provider ID Link (ADR 0012): the Membership Portal's issuer and member ID only. No national ID
-// numbers, provider tokens or raw profiles are stored. One link per Portal User.
+// Provider ID Link (ADR 0012, ADR 0021): the Provider ID base URL and account_id only. No national ID
+// numbers, hash_cid, provider tokens or raw profiles are stored. One link per Portal User.
 model ExternalIdentity {
   id         String   @id @default(cuid())
   userId     String   @unique
@@ -82,16 +82,19 @@ model AccessRequest {
   @@unique([issuer, subject])
 }
 
+// Provider ID Login straight against MOPH ID + Provider ID, like BackOffice (ADR 0021).
+// Both secrets are AES-256-GCM encrypted with a key derived from TOTP_ENCRYPTION_KEY.
 model ProviderIdSetting {
-  id              String   @id @db.VarChar(16)
-  enabled         Boolean  @default(false)
-  issuer          String   @db.VarChar(255)
-  clientId        String   @db.VarChar(64)
-  clientSecretEnc String?  @db.VarChar(512)
-  caCertPem       String?  @db.Text
-  portalMfa       Boolean  @default(true)
-  updatedAt       DateTime @updatedAt
-  updatedById     String?
+  id                    String   @id @db.VarChar(16)
+  enabled               Boolean  @default(false)
+  environment           String?  @db.VarChar(8) // null: PROVIDER_ID_ENV, else prd
+  healthClientId        String   @default("") @db.VarChar(64)
+  healthClientSecretEnc String?  @db.VarChar(1024)
+  providerClientId      String   @default("") @db.VarChar(64)
+  providerSecretKeyEnc  String?  @db.VarChar(1024)
+  portalMfa             Boolean  @default(true)
+  updatedAt             DateTime @updatedAt
+  updatedById           String?
 }
 
 model Session {

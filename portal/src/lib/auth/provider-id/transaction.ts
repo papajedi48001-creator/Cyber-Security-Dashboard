@@ -1,4 +1,4 @@
-// The short-lived OAuth transaction of one Provider ID Sign-in, sealed into a cookie (ADR 0012).
+// The short-lived OAuth transaction of one Provider ID Sign-in, sealed into a cookie (ADR 0012, 0021).
 // AES-256-GCM with a key derived from SESSION_SECRET, so the browser can neither read nor alter it.
 import { createCipheriv, createDecipheriv, hkdfSync, randomBytes } from "node:crypto";
 
@@ -7,8 +7,6 @@ export const TRANSACTION_MAX_AGE_SECONDS = 10 * 60;
 
 export interface ProviderTransaction {
   state: string;
-  nonce: string;
-  verifier: string;
   purpose: "login" | "link";
   /** For linking: the session (SHA-256 of its token) that started it. The Strict session cookie is not sent on the callback. */
   sessionId?: string;
@@ -33,9 +31,9 @@ export function openTransaction(sealed: string | undefined | null, secret: strin
     decipher.setAuthTag(bytes.subarray(12, 28));
     const body = JSON.parse(Buffer.concat([decipher.update(bytes.subarray(28)), decipher.final()]).toString("utf8"));
     if (typeof body.exp !== "number" || body.exp <= now.getTime()) return null;
-    if (typeof body.state !== "string" || typeof body.nonce !== "string" || typeof body.verifier !== "string") return null;
+    if (typeof body.state !== "string" || !body.state) return null;
     if (body.purpose !== "login" && body.purpose !== "link") return null;
-    const transaction: ProviderTransaction = { state: body.state, nonce: body.nonce, verifier: body.verifier, purpose: body.purpose };
+    const transaction: ProviderTransaction = { state: body.state, purpose: body.purpose };
     if (typeof body.sessionId === "string") transaction.sessionId = body.sessionId;
     return transaction;
   } catch {

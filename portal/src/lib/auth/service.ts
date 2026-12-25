@@ -314,7 +314,7 @@ export function createAuthService({
 
     /**
      * Provider ID Login when the Security Administrator turned Portal MFA off (ADR 0020):
-     * the Membership Portal's sign-in alone opens a session.
+     * the MOPH ID sign-in alone opens a session.
      */
     async externalLoginWithoutMfa(
       identity: { issuer: string; subject: string },

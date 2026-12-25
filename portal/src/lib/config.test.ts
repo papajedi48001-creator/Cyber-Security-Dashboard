@@ -26,6 +26,17 @@ function expectConfigError(env: Record<string, string | undefined>, variable: st
 }
 
 describe("loadConfig", () => {
+  it("leaves the Provider ID hosts to the environment setting unless a test overrides them", () => {
+    expect(loadConfig(VALID_ENV).providerIdEndpoints).toEqual({});
+    expect(
+      loadConfig({ ...VALID_ENV, PROVIDER_ID_HEALTH_URL: "http://127.0.0.1:3190/", PROVIDER_ID_API_URL: "https://provider.test.example" })
+        .providerIdEndpoints,
+    ).toEqual({ healthUrl: "http://127.0.0.1:3190", apiUrl: "https://provider.test.example" });
+    // Only https, or plain http to this machine (the browser tests' fake ministry).
+    expectConfigError({ ...VALID_ENV, PROVIDER_ID_HEALTH_URL: "http://moph.example" }, "PROVIDER_ID_HEALTH_URL");
+    expectConfigError({ ...VALID_ENV, PROVIDER_ID_API_URL: "ftp://127.0.0.1" }, "PROVIDER_ID_API_URL");
+  });
+
   it("parses a complete configuration", () => {
     const config = loadConfig(VALID_ENV);
     expect(config.wazuh.indexerUrl).toBe("https://192.0.2.20:9200");

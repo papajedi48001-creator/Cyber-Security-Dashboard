@@ -14,6 +14,9 @@ export const E2E_ENV: Record<string, string> = {
   GDCC_FILES_STATUS_PATH: `${process.cwd()}/e2e/.gdcc/status.json`,
   GDCC_FILES_REQUESTS_OUTBOX: `${process.cwd()}/e2e/.gdcc/requests`,
   REPLICA_REPORT_TOKEN: "e2e-replica-report-token-not-a-secret-0000",
+  // The fake MOPH ID and Provider ID (e2e/fake-moph-id.ts, port 3190).
+  PROVIDER_ID_HEALTH_URL: "http://127.0.0.1:3190",
+  PROVIDER_ID_API_URL: "http://127.0.0.1:3190",
 };
 
 export const E2E_PASSWORD = "e2e-Password-2026!";
