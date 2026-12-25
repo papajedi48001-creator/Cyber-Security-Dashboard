@@ -90,6 +90,13 @@ model ProviderIdSetting {
   clientSecretEnc String?  @db.VarChar(512)
   caCertPem       String?  @db.Text
   portalMfa       Boolean  @default(true)
+  // ADR 0021: "membership" (through the Membership Portal) or "moph" (straight to MOPH ID and Provider ID).
+  mode                  String  @default("membership") @db.VarChar(16)
+  mophEnv               String  @default("prd") @db.VarChar(8)
+  healthClientId        String  @default("") @db.VarChar(128)
+  healthClientSecretEnc String? @db.VarChar(1024)
+  providerClientId      String  @default("") @db.VarChar(128)
+  providerSecretKeyEnc  String? @db.VarChar(1024)
   updatedAt       DateTime @updatedAt
   updatedById     String?
 }

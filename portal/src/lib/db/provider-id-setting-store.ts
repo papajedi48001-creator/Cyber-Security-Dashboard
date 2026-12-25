@@ -17,6 +17,12 @@ export class PrismaProviderIdSettingStore implements ProviderIdSettingStore {
           clientSecretEnc: r.clientSecretEnc,
           caCertPem: r.caCertPem,
           portalMfa: r.portalMfa,
+          mode: r.mode === "moph" ? "moph" : "membership",
+          mophEnv: r.mophEnv === "uat" ? "uat" : "prd",
+          healthClientId: r.healthClientId,
+          healthClientSecretEnc: r.healthClientSecretEnc,
+          providerClientId: r.providerClientId,
+          providerSecretKeyEnc: r.providerSecretKeyEnc,
           updatedAt: r.updatedAt,
           updatedById: r.updatedById,
         }
@@ -31,6 +37,12 @@ export class PrismaProviderIdSettingStore implements ProviderIdSettingStore {
       clientSecretEnc: record.clientSecretEnc,
       caCertPem: record.caCertPem,
       portalMfa: record.portalMfa,
+      mode: record.mode ?? "membership",
+      mophEnv: record.mophEnv ?? "prd",
+      healthClientId: record.healthClientId ?? "",
+      healthClientSecretEnc: record.healthClientSecretEnc ?? null,
+      providerClientId: record.providerClientId ?? "",
+      providerSecretKeyEnc: record.providerSecretKeyEnc ?? null,
       updatedById: record.updatedById,
     };
     await this.db.providerIdSetting.upsert({ where: { id: ID }, create: { id: ID, ...data }, update: data });

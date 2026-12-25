@@ -4,7 +4,7 @@
 import { createHash, createPublicKey, randomBytes, verify, type JsonWebKey } from "node:crypto";
 import { request as httpsRequest } from "node:https";
 import { rootCertificates } from "node:tls";
-import type { ActiveProviderId } from "./settings";
+import type { ActiveMembershipProviderId } from "./settings";
 
 /** The issuer could not be reached or answered with a server error; the Local Account still works. */
 export class ProviderUnavailableError extends Error {
@@ -91,7 +91,7 @@ function decodeJson(segment: string): Record<string, unknown> {
 }
 
 export function createProviderIdClient(
-  settings: Omit<ActiveProviderId, "caCertPem" | "portalMfa"> & { caCertPem?: string | null },
+  settings: Omit<ActiveMembershipProviderId, "caCertPem" | "portalMfa" | "mode"> & { caCertPem?: string | null },
   deps: { fetch?: Fetcher | typeof fetch; clock?: () => Date } = {},
 ): ProviderIdClient {
   const fetcher: Fetcher = deps.fetch ?? httpsFetch(settings.caCertPem ?? null);

@@ -3,13 +3,14 @@ import { InMemoryAuditStore, createAuditLog } from "../../audit";
 import type { ExternalLoginResult, LinkResult } from "../service";
 import { ProviderRejectedError, ProviderUnavailableError, type ProviderIdClient } from "./client";
 import { createProviderIdFlow } from "./flow";
-import type { ActiveProviderId } from "./settings";
+import type { ActiveMembershipProviderId, ActiveProviderId } from "./settings";
 import { openTransaction, sealTransaction } from "./transaction";
 
 const SECRET = "session-secret-for-tests-only-0000000000";
 const NOW = new Date("2026-12-08T05:00:00Z");
 const CTX = { ip: "192.0.2.10", correlationId: "c-pid" };
-const ACTIVE: ActiveProviderId = {
+const ACTIVE: ActiveMembershipProviderId = {
+  mode: "membership",
   issuer: "https://members.hospital.example",
   clientId: "security-portal",
   clientSecret: "x".repeat(48),

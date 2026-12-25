@@ -4,6 +4,8 @@ import { createAuditLog, type AuditLog } from "../audit";
 import { createProviderIdClient, type ProviderIdClient } from "../auth/provider-id/client";
 import { createProviderIdFlow, type ProviderIdFlow } from "../auth/provider-id/flow";
 import { createProviderIdSettings, deriveSettingsKey, type ActiveProviderId, type ProviderIdSettings } from "../auth/provider-id/settings";
+import { createMophProviderIdClient } from "../auth/provider-id/moph-client";
+import { mophServerDefaults } from "../auth/provider-id/server-defaults";
 import { PrismaProviderIdSettingStore } from "../db/provider-id-setting-store";
 import { createAuditReader, type AuditReader } from "../audit-reader";
 import { createAuthService, type AuthService } from "../auth/service";
@@ -44,11 +46,11 @@ export interface Services {
   config: PortalConfig;
   audit: AuditLog;
   auth: AuthService;
-  /** Provider ID Login through the Membership Portal (ADR 0012); off until enabled on the settings page. */
+  /** Provider ID Login through the Membership Portal (ADR 0012) or straight to MOPH (ADR 0021); off until enabled on the settings page. */
   providerId: ProviderIdFlow;
   providerIdSettings: ProviderIdSettings;
   /** A client for given settings; reused while the settings stay the same so discovery and keys stay cached. */
-  providerIdClient: (active: Omit<ActiveProviderId, "portalMfa">) => ProviderIdClient;
+  providerIdClient: (active: ActiveProviderId) => ProviderIdClient;
   assets: AssetService;
   incidents: IncidentService;
   notifier: Notifier;
@@ -102,11 +104,13 @@ export function getServices(): Services {
     audit,
     key: deriveSettingsKey(config.totpEncryptionKey),
     redirectUri: `${config.portalBaseUrl}/login/provider-id/callback`,
+    serverDefaults: mophServerDefaults(),
   });
   let cachedClient: { key: string; client: ProviderIdClient } | undefined;
-  const providerIdClient = (active: Omit<ActiveProviderId, "portalMfa">) => {
+  const providerIdClient = (active: ActiveProviderId) => {
     const key = JSON.stringify(active);
-    if (cachedClient?.key !== key) cachedClient = { key, client: createProviderIdClient(active) };
+    if (cachedClient?.key !== key)
+      cachedClient = { key, client: active.mode === "moph" ? createMophProviderIdClient(active) : createProviderIdClient(active) };
     return cachedClient.client;
   };
   const connectors = createConnectorSettings({

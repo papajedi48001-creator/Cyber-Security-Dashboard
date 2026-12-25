@@ -197,7 +197,7 @@ _Avoid_: Local Account ถาวร, บัญชีร่วม, การเ�
 _Avoid_: Portal (เมื่อหมายถึงระบบนี้), Health ID โดยตรง
 
 **Provider ID Login**:
-การเข้า Security Operations Portal ด้วย Provider ID ผ่าน Membership Portal ใช้ได้เฉพาะผู้ใช้ที่มี Provider ID Link ถาม TOTP ของ Portal ต่อเว้นแต่ Security Administrator ปิดไว้ในหน้าตั้งค่า โดย Local Account ยังเป็นทางสำรอง (ADR 0012, ADR 0020)
+การเข้า Security Operations Portal ด้วย Provider ID ผ่าน Membership Portal หรือต่อ MOPH ID ของกระทรวงโดยตรงแบบ BackOffice (ADR 0021) ใช้ได้เฉพาะผู้ใช้ที่มี Provider ID Link ถาม TOTP ของ Portal ต่อเว้นแต่ Security Administrator ปิดไว้ในหน้าตั้งค่า โดย Local Account ยังเป็นทางสำรอง (ADR 0012, ADR 0020)
 _Avoid_: SSO ที่สร้างบัญชีอัตโนมัติ, การเข้าสู่ระบบด้วยเลขประจำตัวประชาชน
 
 **Access Request**:

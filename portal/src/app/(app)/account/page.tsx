@@ -8,11 +8,11 @@ import { unlinkOwnProviderIdAction } from "./actions";
 const MESSAGES: Record<string, { text: string; ok?: boolean }> = {
   linked: { text: "ผูก Provider ID กับบัญชีนี้แล้ว ครั้งต่อไปเข้าสู่ระบบด้วย Provider ID แล้วกรอกรหัส MFA ได้", ok: true },
   taken: { text: "Provider ID นี้ผูกกับผู้ใช้อื่นของ Portal อยู่แล้ว ติดต่อ Security Administrator" },
-  session_expired: { text: "หมดเวลาก่อนกลับจาก portal กรุณาลองผูกใหม่" },
-  invalid: { text: "portal ส่งรหัสสมาชิกที่ใช้ไม่ได้กลับมา ติดต่อ IT" },
+  session_expired: { text: "หมดเวลาก่อนกลับจากการยืนยันตัวตน กรุณาลองผูกใหม่" },
+  invalid: { text: "Provider ID ส่งรหัสบัญชีที่ใช้ไม่ได้กลับมา ติดต่อ IT" },
   bad_request: { text: "คำขอไม่ถูกต้องหรือหมดอายุ กรุณาลองใหม่" },
-  provider_unavailable: { text: "ติดต่อ portal ไม่ได้ชั่วคราว ลองใหม่ภายหลัง" },
-  provider_rejected: { text: "portal ไม่ยืนยันตัวตน (ต้องมีสถานะอนุมัติใน portal) กรุณาลองใหม่" },
+  provider_unavailable: { text: "ติดต่อ Provider ID ไม่ได้ชั่วคราว ลองใหม่ภายหลัง" },
+  provider_rejected: { text: "Provider ID ไม่ยืนยันตัวตน กรุณาลองใหม่" },
 };
 
 export default async function AccountPage({ searchParams }: { searchParams: Promise<{ provider_id?: string }> }) {
@@ -40,7 +40,7 @@ export default async function AccountPage({ searchParams }: { searchParams: Prom
         )}
         {link ? (
           <>
-            <p>ผูกกับ Provider ID ผ่าน portal แล้ว เมื่อ {formatBangkok(link.linkedAt)}</p>
+            <p>ผูกกับ Provider ID แล้ว เมื่อ {formatBangkok(link.linkedAt)}</p>
             <form action={unlinkOwnProviderIdAction}>
               <input type="hidden" name="csrf" value={session.csrfToken} />
               <button className="secondary" type="submit">
@@ -54,7 +54,7 @@ export default async function AccountPage({ searchParams }: { searchParams: Prom
         {enabled ? (
           <>
             <p className="muted">
-              ระบบจะพาไปยืนยันตัวตนที่ portal ของโรงพยาบาล แล้วกลับมาผูกกับบัญชีนี้ บทบาทยังเป็นของบัญชีนี้เหมือนเดิม และยังต้องกรอกรหัส MFA ทุกครั้ง
+              ระบบจะพาไปยืนยันตัวตนด้วย Provider ID แล้วกลับมาผูกกับบัญชีนี้ บทบาทยังเป็นของบัญชีนี้เหมือนเดิม และยังต้องกรอกรหัส MFA ทุกครั้ง
             </p>
             {/* A plain link: the CSP form-action 'self' would block a form that redirects to the portal. */}
             <a className="button" href="/login/provider-id/start?purpose=link">

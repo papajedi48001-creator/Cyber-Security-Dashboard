@@ -4,6 +4,20 @@ Security Operations Portal เข้าสู่ระบบด้วย Provide
 
 ขั้นตอนข้อ 1 และ 2 เปลี่ยนการตั้งค่าเครื่องจริง ต้องได้รับอนุมัติจากโรงพยาบาลก่อน
 
+
+## 0. ต่อ MOPH ID และ Provider ID ของกระทรวงโดยตรง (แบบ BackOffice, แนะนำ)
+
+ตั้งแต่ [ADR 0021](../adr/0021-sign-in-with-provider-id-directly-like-backoffice.md) Portal ต่อกระทรวงเองได้แบบเดียวกับ BackOffice ไม่ต้องผ่าน portal ของโรงพยาบาล และไม่ต้องอยู่ใน allow list ของ portal ข้อ 1 ถึง 3 ด้านล่างใช้เฉพาะทาง "ผ่าน portal"
+
+1. ขอให้ผู้ดูแล Client ของกระทรวง (ชุดเดียวกับ BackOffice ก็ได้) เพิ่ม Callback URL ของ Portal ใน Client ของ MOPH ID: `PORTAL_BASE_URL` ต่อด้วย `/login/provider-id/callback` (ค่าที่แสดงในหน้าตั้งค่า) ห้ามลบ callback เดิมของ BackOffice
+2. เครื่อง Portal ต้องออก https ไป `moph.id.th` และ `provider.id.th` ได้
+3. ใส่ Client ID และ secret ทั้ง 4 ค่า ได้ 2 แบบ
+   - ในหน้า **ตั้งค่าระบบ › เข้าสู่ระบบด้วย Provider ID** เลือก **MOPH ID และ Provider ID ของกระทรวงโดยตรง** แล้วกรอก หรือ
+   - ให้เซิร์ฟเวอร์ส่งค่าเข้า container ด้วยชื่อเดียวกับ BackOffice: `PROVIDER_ID_ENV`, `PROVIDER_ID_HEALTH_CLIENT_ID`, `PROVIDER_ID_CLIENT_ID`, `PROVIDER_ID_HEALTH_CLIENT_SECRET_FILE`, `PROVIDER_ID_SECRET_KEY_FILE` (ไฟล์ secret mount แบบอ่านอย่างเดียว) แล้วเว้นช่องในหน้าตั้งค่าว่าง ค่าเปลี่ยนต้อง restart portal
+4. กด **ทดสอบติดต่อกระทรวง** ต้องขึ้นว่าติดต่อได้ แล้วติ๊ก **เปิดใช้** และ **บันทึก**
+
+ผู้ที่เคยผูก Provider ID ผ่าน portal ไว้ ต้องเข้าใหม่ (เป็นคำขอเข้าใช้งาน) หรือผูกใหม่ที่ **บัญชีของฉัน** เพราะบัญชีของกระทรวงกับรหัสสมาชิกของ portal เป็นคนละค่า ผู้ดูแลยกเลิกการผูกเดิมได้ที่ **ตั้งค่าระบบ › ผู้ใช้และสิทธิ์** ระบบไม่เก็บเลขบัตร hash_cid หน่วยงาน หรือตำแหน่ง
+
 ## 1. เครือข่าย
 
 - เครื่อง Portal Application Server ต้อง resolve `aut-waritch-hosp.moph.go.th` และเรียก https ไปได้ ตรวจจากเครื่อง Portal:

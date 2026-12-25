@@ -2,6 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { ProviderUnavailableError } from "@/lib/auth/provider-id/client";
+import { MOPH_ENDPOINTS } from "@/lib/auth/provider-id/moph-client";
 import { ProviderIdSettingsError } from "@/lib/auth/provider-id/settings";
 import { getServices, newCorrelationId } from "@/lib/server/context";
 import { requireActionSession } from "@/lib/server/session";
@@ -28,6 +29,12 @@ export async function saveProviderIdAction(_state: SettingsState, form: FormData
         clientSecret: text(form, "clientSecret"),
         caCertPem: text(form, "caCertPem"),
         portalMfa: form.get("portalMfa") === "on",
+        mode: form.get("mode") === "moph" ? "moph" : "membership",
+        mophEnv: form.get("mophEnv") === "uat" ? "uat" : "prd",
+        healthClientId: text(form, "healthClientId"),
+        healthClientSecret: text(form, "healthClientSecret"),
+        providerClientId: text(form, "providerClientId"),
+        providerSecretKey: text(form, "providerSecretKey"),
       },
       newCorrelationId(),
     );
@@ -50,10 +57,34 @@ export async function generateSecretAction(_state: SettingsState, form: FormData
 export async function checkConnectionAction(_state: SettingsState, form: FormData): Promise<SettingsState> {
   await requireActionSession("config.manage", form);
   const { providerIdSettings, providerIdClient } = getServices();
+  if (form.get("mode") === "moph") {
+    const mophEnv = form.get("mophEnv") === "uat" ? "uat" : "prd";
+    const endpoints = MOPH_ENDPOINTS[mophEnv];
+    try {
+      // Only reachability: the ministry checks the clients and secrets during a real sign-in.
+      await providerIdClient({
+        mode: "moph",
+        mophEnv,
+        ...endpoints,
+        healthClientId: "check",
+        healthClientSecret: "",
+        providerClientId: "check",
+        providerSecretKey: "",
+        redirectUri: providerIdSettings.redirectUri,
+        portalMfa: true,
+      }).check();
+      return { check: { ok: true, message: `เครื่อง Portal ติดต่อ ${new URL(endpoints.healthUrl).host} และ ${new URL(endpoints.apiUrl).host} ได้` } };
+    } catch (error) {
+      const reason = error instanceof ProviderUnavailableError ? error.reason : "unexpected error";
+      return { check: { ok: false, message: `ติดต่อกระทรวงไม่ได้ (${reason}) ตรวจ DNS และ firewall ขาออกของเครื่อง Portal` } };
+    }
+  }
   const issuer = text(form, "issuer").trim().replace(/\/+$/, "");
   if (!issuer.startsWith("https://")) return { check: { ok: false, message: "ใส่ที่อยู่ portal แบบ https:// ก่อน" } };
   try {
     const { keys } = await providerIdClient({
+      mode: "membership",
+      portalMfa: true,
       issuer,
       clientId: text(form, "clientId").trim() || "check",
       clientSecret: "",

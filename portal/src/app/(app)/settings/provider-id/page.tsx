@@ -12,8 +12,8 @@ export default async function ProviderIdSettingsPage() {
       <p className="crumb">ตั้งค่าระบบ</p>
       <h1>เข้าสู่ระบบด้วย Provider ID</h1>
       <p className="muted">
-        Security Operations Portal เข้าสู่ระบบผ่าน portal ของโรงพยาบาลแบบเดียวกับ BackOffice และ CCTV (ADR 0012) การเข้าสู่ระบบด้วยชื่อผู้ใช้
-        รหัสผ่าน และ MFA ยังใช้ได้เสมอเป็นทางสำรอง
+        Security Operations Portal เข้าสู่ระบบด้วย Provider ID ได้ 2 ทาง: ต่อ MOPH ID ของกระทรวงโดยตรงแบบ BackOffice (ADR 0021) หรือผ่าน portal
+        ของโรงพยาบาล (ADR 0012) การเข้าสู่ระบบด้วยชื่อผู้ใช้ รหัสผ่าน และ MFA ยังใช้ได้เสมอเป็นทางสำรอง
       </p>
       <ProviderIdForm csrf={session.csrfToken} values={{ ...view, ready }} />
     </>

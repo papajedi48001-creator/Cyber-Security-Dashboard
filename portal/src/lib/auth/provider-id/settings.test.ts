@@ -43,6 +43,7 @@ describe("Provider ID settings", () => {
     expect(stored?.clientSecretEnc).toBeTruthy();
     expect(stored?.clientSecretEnc).not.toContain("x".repeat(48));
     expect(await settings.active()).toEqual({
+      mode: "membership",
       issuer: "https://members.hospital.example",
       clientId: "security-portal",
       clientSecret: "x".repeat(48),
@@ -73,7 +74,7 @@ describe("Provider ID settings", () => {
     const { settings } = setup();
     await settings.save(admin, GOOD, "c1");
     await settings.save(admin, { ...GOOD, clientSecret: "" }, "c2");
-    expect((await settings.active())?.clientSecret).toBe("x".repeat(48));
+    expect(((await settings.active()) as { clientSecret?: string } | null)?.clientSecret).toBe("x".repeat(48));
   });
 
   it("generates a new secret, returns it once and stores it encrypted", async () => {
@@ -82,7 +83,7 @@ describe("Provider ID settings", () => {
     const secret = await settings.generateSecret(admin, "c2");
     expect(secret).toMatch(/^[A-Za-z0-9_-]{64}$/);
     await settings.save(admin, { ...GOOD, clientSecret: "" }, "c3");
-    expect((await settings.active())?.clientSecret).toBe(secret);
+    expect(((await settings.active()) as { clientSecret?: string } | null)?.clientSecret).toBe(secret);
   });
 
   it("is not active when the stored secret cannot be decrypted (key changed)", async () => {
@@ -118,7 +119,7 @@ describe("Provider ID settings", () => {
     const { settings } = setup();
     const pem = selfSignedPem();
     await settings.save(admin, { ...GOOD, caCertPem: pem }, "c1");
-    expect((await settings.active())?.caCertPem).toBe(pem.trim());
+    expect(((await settings.active()) as { caCertPem?: string } | null)?.caCertPem).toBe(pem.trim());
   });
 
   it("is for Security Administrators only", async () => {
@@ -126,5 +127,83 @@ describe("Provider ID settings", () => {
     await expect(settings.view(operator)).rejects.toBeInstanceOf(ForbiddenError);
     await expect(settings.save(operator, GOOD, "c1")).rejects.toBeInstanceOf(ForbiddenError);
     await expect(settings.generateSecret(operator, "c1")).rejects.toBeInstanceOf(ForbiddenError);
+  });
+});
+
+describe("Provider ID settings, straight to MOPH (ADR 0021)", () => {
+  const MOPH = {
+    ...GOOD,
+    issuer: "",
+    clientId: "",
+    clientSecret: "",
+    mode: "moph" as const,
+    mophEnv: "uat" as const,
+    healthClientId: "health-client",
+    healthClientSecret: "h".repeat(40),
+    providerClientId: "provider-client",
+    providerSecretKey: "p".repeat(40),
+  };
+
+  function setupWith(serverDefaults = {}) {
+    const store = new InMemoryProviderIdSettingStore();
+    const auditStore = new InMemoryAuditStore();
+    const settings = createProviderIdSettings({ store, audit: createAuditLog(auditStore), key: KEY, redirectUri: REDIRECT, serverDefaults });
+    return { store, auditStore, settings };
+  }
+
+  it("signs in against the ministry with both clients, secrets encrypted and kept out of the audit", async () => {
+    const { settings, store, auditStore } = setupWith();
+    await settings.save(admin, MOPH, "c1");
+    expect(await settings.active()).toEqual({
+      mode: "moph",
+      mophEnv: "uat",
+      healthUrl: "https://uat-moph.id.th",
+      apiUrl: "https://uat-provider.id.th",
+      healthClientId: "health-client",
+      healthClientSecret: "h".repeat(40),
+      providerClientId: "provider-client",
+      providerSecretKey: "p".repeat(40),
+      redirectUri: REDIRECT,
+      portalMfa: true,
+    });
+    const stored = JSON.stringify(await store.get());
+    expect(stored).not.toContain("h".repeat(40));
+    expect(stored).not.toContain("p".repeat(40));
+    expect(JSON.stringify(auditStore.records)).not.toContain("h".repeat(40));
+    expect(auditStore.records.at(-1)?.metadata).toMatchObject({ mode: "moph", rotatedMophId: true, rotatedProviderId: true });
+    expect(await settings.view(admin)).toMatchObject({ mode: "moph", hasHealthClientSecret: true, hasProviderSecretKey: true });
+  });
+
+  it("keeps the membership values and the stored secrets when the fields are left blank", async () => {
+    const { settings } = setupWith();
+    await settings.save(admin, GOOD, "c1");
+    await settings.save(admin, MOPH, "c2");
+    await settings.save(admin, { ...MOPH, healthClientSecret: "", providerSecretKey: "" }, "c3");
+    expect(await settings.active()).toMatchObject({ mode: "moph", healthClientSecret: "h".repeat(40), providerSecretKey: "p".repeat(40) });
+    await settings.save(admin, { ...GOOD, clientSecret: "", mode: "membership" }, "c4");
+    expect(await settings.active()).toMatchObject({ mode: "membership", clientSecret: "x".repeat(48) });
+  });
+
+  it("fills blank values from the server (PROVIDER_ID_*), the page winning", async () => {
+    const { settings } = setupWith({ mophEnv: "prd", healthClientId: "env-health", healthClientSecret: "env-h", providerClientId: "env-provider", providerSecretKey: "env-p" });
+    await settings.save(admin, { ...MOPH, mophEnv: undefined, healthClientId: "", healthClientSecret: "", providerSecretKey: "" }, "c1");
+    expect(await settings.active()).toMatchObject({
+      mophEnv: "prd",
+      healthUrl: "https://moph.id.th",
+      healthClientId: "env-health",
+      healthClientSecret: "env-h",
+      providerClientId: "provider-client",
+      providerSecretKey: "env-p",
+    });
+    const view = await settings.view(admin);
+    expect(view.serverDefaults).toEqual({ mophEnv: "prd", healthClientId: "env-health", healthClientSecret: true, providerClientId: "env-provider", providerSecretKey: true });
+    expect(JSON.stringify(view)).not.toContain("env-h\"");
+  });
+
+  it("refuses to enable without all four ministry values", async () => {
+    const { settings } = setupWith();
+    await expect(settings.save(admin, { ...MOPH, providerSecretKey: "" }, "c1")).rejects.toBeInstanceOf(ProviderIdSettingsError);
+    await settings.save(admin, { ...MOPH, enabled: false, providerSecretKey: "" }, "c2");
+    expect(await settings.active()).toBeNull();
   });
 });
