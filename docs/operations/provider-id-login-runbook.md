@@ -48,6 +48,20 @@ Callback URL ของ Portal คือ `PORTAL_BASE_URL` + `/login/provider-id/
 
 secret ทั้งสองถูกเข้ารหัสด้วยกุญแจจาก `TOTP_ENCRYPTION_KEY` ก่อนเก็บ ไม่แสดงอีก และไม่ลง audit log เว้นช่อง secret ว่างไว้ = ใช้ค่าเดิม
 
+### ใช้ client ชุดเดียวกับ BackOffice จากไฟล์บนเครื่อง (ไม่ต้องวาง secret ในหน้าเว็บ)
+
+ถ้าเครื่องที่รัน Portal มี secret ของ BackOffice อยู่แล้ว ให้ส่งค่าเข้า Portal ด้วยชื่อเดียวกับ BackOffice แล้วเปิด Portal ใหม่:
+
+| ค่า | ความหมาย |
+|---|---|
+| `PROVIDER_ID_ENV` | `prd` หรือ `uat` |
+| `PROVIDER_ID_HEALTH_CLIENT_ID` | Client ID ของ MOPH ID |
+| `PROVIDER_ID_HEALTH_CLIENT_SECRET_FILE` | ไฟล์ secret ของ MOPH ID |
+| `PROVIDER_ID_CLIENT_ID` | Client ID ของ Provider ID |
+| `PROVIDER_ID_SECRET_KEY_FILE` | ไฟล์ secret key ของ Provider ID |
+
+ถ้า Portal รันใน Docker ต้อง mount ไฟล์ secret เข้า container ด้วย ช่องที่เว้นว่างในหน้าตั้งค่าจะใช้ค่าเหล่านี้ (หน้าเว็บบอกว่า "จากเซิร์ฟเวอร์") แล้วติ๊ก **เปิดใช้** และกด **บันทึก** ตามข้อ 7 ค่าที่ใส่ในหน้าเว็บชนะค่าบนเครื่องเสมอ
+
 ## 4. ผู้ใช้ใหม่และการผูกบัญชี
 
 ### ผู้ใช้ใหม่: คำขอเข้าใช้งาน

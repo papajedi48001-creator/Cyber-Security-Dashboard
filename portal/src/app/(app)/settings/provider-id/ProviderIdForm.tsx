@@ -5,13 +5,22 @@ import { checkConnectionAction, saveProviderIdAction, type SettingsState } from 
 
 export interface ProviderIdFormValues {
   enabled: boolean;
-  environment: "prd" | "uat";
+  /** "" follows the server's PROVIDER_ID_ENV. */
+  environment: "" | "prd" | "uat";
   healthClientId: string;
   providerClientId: string;
   hasHealthClientSecret: boolean;
   hasProviderSecretKey: boolean;
   portalMfa: boolean;
   redirectUri: string;
+  /** PROVIDER_ID_* on the server (as BackOffice reads them); a blank field on this page uses them. */
+  serverDefaults: {
+    environment: "prd" | "uat" | null;
+    healthClientId: string | null;
+    healthClientSecret: boolean;
+    providerClientId: string | null;
+    providerSecretKey: boolean;
+  };
   ready: boolean;
 }
 
@@ -29,7 +38,10 @@ export function ProviderIdForm({ csrf, values }: { csrf: string; values: Provide
   const [healthClientId, setHealthClientId] = useState(values.healthClientId);
   const [providerClientId, setProviderClientId] = useState(values.providerClientId);
   const [portalMfa, setPortalMfa] = useState(values.portalMfa);
-  const secretPlaceholder = (set: boolean) => (set ? "•••••••• (ตั้งไว้แล้ว เว้นว่าง = ใช้ค่าเดิม)" : "ยังไม่ได้ตั้ง");
+  const server = values.serverDefaults;
+  const secretPlaceholder = (set: boolean, fromServer: boolean) =>
+    set ? "•••••••• (ตั้งไว้แล้ว เว้นว่าง = ใช้ค่าเดิม)" : fromServer ? "เว้นว่าง = ใช้ค่าจาก PROVIDER_ID_* ของเซิร์ฟเวอร์" : "ยังไม่ได้ตั้ง";
+  const shownEnvironment = environment || server.environment || "prd";
   return (
     <form className="stack">
       <input type="hidden" name="csrf" value={csrf} />
@@ -57,7 +69,12 @@ export function ProviderIdForm({ csrf, values }: { csrf: string; values: Provide
         )}
         <label>
           สภาพแวดล้อม
-          <select name="environment" value={environment} onChange={(e) => setEnvironment(e.target.value === "uat" ? "uat" : "prd")}>
+          <select
+            name="environment"
+            value={environment}
+            onChange={(e) => setEnvironment(e.target.value === "uat" ? "uat" : e.target.value === "prd" ? "prd" : "")}
+          >
+            {server.environment && <option value="">ตามเซิร์ฟเวอร์ ({server.environment})</option>}
             <option value="prd">prd (ใช้งานจริง)</option>
             <option value="uat">uat (ทดสอบ)</option>
           </select>
@@ -72,11 +89,17 @@ export function ProviderIdForm({ csrf, values }: { csrf: string; values: Provide
         <h2>MOPH ID</h2>
         <label>
           Client ID ของ MOPH ID
-          <input name="healthClientId" value={healthClientId} onChange={(e) => setHealthClientId(e.target.value)} autoComplete="off" />
+          <input
+            name="healthClientId"
+            value={healthClientId}
+            onChange={(e) => setHealthClientId(e.target.value)}
+            autoComplete="off"
+            placeholder={server.healthClientId ? `เว้นว่าง = ${server.healthClientId} (จากเซิร์ฟเวอร์)` : undefined}
+          />
         </label>
         <label>
           Client secret ของ MOPH ID
-          <input name="healthClientSecret" type="password" autoComplete="new-password" placeholder={secretPlaceholder(values.hasHealthClientSecret)} />
+          <input name="healthClientSecret" type="password" autoComplete="new-password" placeholder={secretPlaceholder(values.hasHealthClientSecret, server.healthClientSecret)} />
         </label>
       </section>
 
@@ -84,18 +107,24 @@ export function ProviderIdForm({ csrf, values }: { csrf: string; values: Provide
         <h2>Provider ID</h2>
         <label>
           Client ID ของ Provider ID
-          <input name="providerClientId" value={providerClientId} onChange={(e) => setProviderClientId(e.target.value)} autoComplete="off" />
+          <input
+            name="providerClientId"
+            value={providerClientId}
+            onChange={(e) => setProviderClientId(e.target.value)}
+            autoComplete="off"
+            placeholder={server.providerClientId ? `เว้นว่าง = ${server.providerClientId} (จากเซิร์ฟเวอร์)` : undefined}
+          />
         </label>
         <label>
           Secret key ของ Provider ID
-          <input name="providerSecretKey" type="password" autoComplete="new-password" placeholder={secretPlaceholder(values.hasProviderSecretKey)} />
+          <input name="providerSecretKey" type="password" autoComplete="new-password" placeholder={secretPlaceholder(values.hasProviderSecretKey, server.providerSecretKey)} />
         </label>
         <p className="muted">secret ทั้งสองถูกเข้ารหัสก่อนเก็บ และไม่แสดงอีก ห้ามส่งผ่านแชทหรืออีเมล</p>
       </section>
 
       <section className="card">
         <h2>การเชื่อมต่อ</h2>
-        <p className="muted">เครื่อง Portal ต้องออก https ไปที่ {HOSTS[environment]} ได้ และเบราว์เซอร์ของผู้ใช้ต้องเปิด MOPH ID ได้</p>
+        <p className="muted">เครื่อง Portal ต้องออก https ไปที่ {HOSTS[shownEnvironment]} ได้ และเบราว์เซอร์ของผู้ใช้ต้องเปิด MOPH ID ได้</p>
         <div>
           <button className="secondary" type="submit" formAction={check} disabled={checking}>
             ทดสอบติดต่อ MOPH ID และ Provider ID

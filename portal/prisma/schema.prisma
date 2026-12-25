@@ -87,7 +87,7 @@ model AccessRequest {
 model ProviderIdSetting {
   id                    String   @id @db.VarChar(16)
   enabled               Boolean  @default(false)
-  environment           String   @default("prd") @db.VarChar(8)
+  environment           String?  @db.VarChar(8) // null: PROVIDER_ID_ENV, else prd
   healthClientId        String   @default("") @db.VarChar(64)
   healthClientSecretEnc String?  @db.VarChar(1024)
   providerClientId      String   @default("") @db.VarChar(64)

@@ -12,7 +12,7 @@ export class PrismaProviderIdSettingStore implements ProviderIdSettingStore {
     return r
       ? {
           enabled: r.enabled,
-          environment: isProviderIdEnvironment(r.environment) ? r.environment : "prd",
+          environment: r.environment && isProviderIdEnvironment(r.environment) ? r.environment : null,
           healthClientId: r.healthClientId,
           healthClientSecretEnc: r.healthClientSecretEnc,
           providerClientId: r.providerClientId,

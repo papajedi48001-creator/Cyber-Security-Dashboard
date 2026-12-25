@@ -14,9 +14,19 @@ export const PROVIDER_ID_ENVIRONMENTS: Record<ProviderIdEnvironment, { healthUrl
   uat: { healthUrl: "https://uat-moph.id.th", apiUrl: "https://uat-provider.id.th" },
 };
 
+/** PROVIDER_ID_* from the server environment (server-defaults.ts), used where the page leaves a field blank. */
+export interface ProviderIdServerDefaults {
+  environment?: ProviderIdEnvironment;
+  healthClientId?: string;
+  healthClientSecret?: string;
+  providerClientId?: string;
+  providerSecretKey?: string;
+}
+
 export interface ProviderIdSettingRecord {
   enabled: boolean;
-  environment: ProviderIdEnvironment;
+  /** Null: the server's PROVIDER_ID_ENV, else prd. */
+  environment: ProviderIdEnvironment | null;
   healthClientId: string;
   healthClientSecretEnc: string | null;
   providerClientId: string;
@@ -39,7 +49,9 @@ export interface ActiveProviderId extends ProviderIdConnection {
 
 export interface ProviderIdSettingsView {
   enabled: boolean;
+  /** The environment in use; storedEnvironment is null when it comes from the server. */
   environment: ProviderIdEnvironment;
+  storedEnvironment: ProviderIdEnvironment | null;
   healthClientId: string;
   providerClientId: string;
   hasHealthClientSecret: boolean;
@@ -48,6 +60,14 @@ export interface ProviderIdSettingsView {
   redirectUri: string;
   healthUrl: string;
   apiUrl: string;
+  /** What the server supplies; secrets only as set or not. */
+  serverDefaults: {
+    environment: ProviderIdEnvironment | null;
+    healthClientId: string | null;
+    healthClientSecret: boolean;
+    providerClientId: string | null;
+    providerSecretKey: boolean;
+  };
   updatedAt: Date | null;
 }
 
@@ -89,8 +109,11 @@ export function createProviderIdSettings(deps: {
   redirectUri: string;
   /** PROVIDER_ID_HEALTH_URL / PROVIDER_ID_API_URL, for the browser tests' fake ministry only (validated in config). */
   endpointOverride?: { healthUrl?: string; apiUrl?: string };
+  serverDefaults?: ProviderIdServerDefaults;
 }) {
   const { store, audit, key, redirectUri, endpointOverride } = deps;
+  const defaults = deps.serverDefaults ?? {};
+  const environmentOf = (r: ProviderIdSettingRecord | null): ProviderIdEnvironment => r?.environment ?? defaults.environment ?? "prd";
 
   const endpoints = (environment: ProviderIdEnvironment) => ({
     healthUrl: endpointOverride?.healthUrl ?? PROVIDER_ID_ENVIRONMENTS[environment].healthUrl,
@@ -116,10 +139,11 @@ export function createProviderIdSettings(deps: {
     async view(actor: Actor): Promise<ProviderIdSettingsView> {
       requirePermission(actor, "config.manage");
       const r = await store.get();
-      const environment = r?.environment ?? "prd";
+      const environment = environmentOf(r);
       return {
         enabled: r?.enabled ?? false,
         environment,
+        storedEnvironment: r?.environment ?? null,
         healthClientId: r?.healthClientId ?? "",
         providerClientId: r?.providerClientId ?? "",
         hasHealthClientSecret: Boolean(r?.healthClientSecretEnc),
@@ -127,6 +151,13 @@ export function createProviderIdSettings(deps: {
         portalMfa: r?.portalMfa ?? true,
         redirectUri,
         ...endpoints(environment),
+        serverDefaults: {
+          environment: defaults.environment ?? null,
+          healthClientId: defaults.healthClientId ?? null,
+          healthClientSecret: Boolean(defaults.healthClientSecret),
+          providerClientId: defaults.providerClientId ?? null,
+          providerSecretKey: Boolean(defaults.providerSecretKey),
+        },
         updatedAt: r?.updatedAt ?? null,
       };
     },
@@ -134,22 +165,25 @@ export function createProviderIdSettings(deps: {
     /** The settings for a sign-in, or null when Provider ID Login is off or incomplete. */
     async active(): Promise<ActiveProviderId | null> {
       const r = await store.get();
-      if (!r?.enabled || !r.healthClientId || !r.providerClientId || !r.healthClientSecretEnc || !r.providerSecretKeyEnc) return null;
+      if (!r?.enabled) return null;
+      const healthClientId = r.healthClientId || defaults.healthClientId || "";
+      const providerClientId = r.providerClientId || defaults.providerClientId || "";
       let healthClientSecret: string;
       let providerSecretKey: string;
       try {
-        healthClientSecret = decryptSecret(r.healthClientSecretEnc, key);
-        providerSecretKey = decryptSecret(r.providerSecretKeyEnc, key);
+        healthClientSecret = (r.healthClientSecretEnc ? decryptSecret(r.healthClientSecretEnc, key) : defaults.healthClientSecret) ?? "";
+        providerSecretKey = (r.providerSecretKeyEnc ? decryptSecret(r.providerSecretKeyEnc, key) : defaults.providerSecretKey) ?? "";
       } catch {
         // TOTP_ENCRYPTION_KEY changed: Provider ID stays off (the button hides) until the secrets are set again.
         console.warn("Provider ID secrets cannot be decrypted; Provider ID Login is off until they are set again");
         return null;
       }
+      if (!healthClientId || !providerClientId || !healthClientSecret || !providerSecretKey) return null;
       return {
-        ...endpoints(r.environment),
-        healthClientId: r.healthClientId,
+        ...endpoints(environmentOf(r)),
+        healthClientId,
         healthClientSecret,
-        providerClientId: r.providerClientId,
+        providerClientId,
         providerSecretKey,
         redirectUri,
         portalMfa: r.portalMfa,
@@ -159,16 +193,22 @@ export function createProviderIdSettings(deps: {
     async save(actor: Actor, input: ProviderIdSettingsInput, correlationId: string): Promise<void> {
       requirePermission(actor, "config.manage");
       const current = await store.get();
-      const environment = input.environment.trim() || "prd";
-      if (!isProviderIdEnvironment(environment)) throw new ProviderIdSettingsError("สภาพแวดล้อมต้องเป็น prd หรือ uat");
+      const environmentText = input.environment.trim();
+      if (environmentText && !isProviderIdEnvironment(environmentText)) throw new ProviderIdSettingsError("สภาพแวดล้อมต้องเป็น prd หรือ uat");
+      const environment = environmentText ? (environmentText as ProviderIdEnvironment) : null;
       const healthClientId = clientId(input.healthClientId, "Client ID ของ MOPH ID");
       const providerClientId = clientId(input.providerClientId, "Client ID ของ Provider ID");
       const healthSecret = secret(input.healthClientSecret, "Client secret ของ MOPH ID");
       const providerSecret = secret(input.providerSecretKey, "Secret key ของ Provider ID");
       const healthClientSecretEnc = healthSecret ? encryptSecret(healthSecret, key) : (current?.healthClientSecretEnc ?? null);
       const providerSecretKeyEnc = providerSecret ? encryptSecret(providerSecret, key) : (current?.providerSecretKeyEnc ?? null);
-      if (input.enabled && (!healthClientId || !healthClientSecretEnc || !providerClientId || !providerSecretKeyEnc))
-        throw new ProviderIdSettingsError("ก่อนเปิดใช้ ต้องใส่ Client ID และ secret ของ MOPH ID และของ Provider ID ให้ครบ");
+      const complete =
+        (healthClientId || defaults.healthClientId) &&
+        (healthClientSecretEnc || defaults.healthClientSecret) &&
+        (providerClientId || defaults.providerClientId) &&
+        (providerSecretKeyEnc || defaults.providerSecretKey);
+      if (input.enabled && !complete)
+        throw new ProviderIdSettingsError("ก่อนเปิดใช้ ต้องใส่ Client ID และ secret ของ MOPH ID และของ Provider ID ให้ครบ (หรือตั้ง PROVIDER_ID_* บนเซิร์ฟเวอร์)");
       await store.save({
         enabled: input.enabled,
         environment,
@@ -185,7 +225,7 @@ export function createProviderIdSettings(deps: {
         target: { type: "ProviderIdSetting", id: "default" },
         metadata: {
           enabled: input.enabled,
-          environment,
+          environment: environment ?? "server",
           healthClientId,
           providerClientId,
           healthRotated: Boolean(healthSecret),

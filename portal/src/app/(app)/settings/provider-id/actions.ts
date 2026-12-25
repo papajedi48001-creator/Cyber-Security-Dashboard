@@ -41,9 +41,9 @@ export async function saveProviderIdAction(_state: SettingsState, form: FormData
 
 /** Checks that the Portal server reaches MOPH ID and Provider ID for the environment on the form; no secret is sent. */
 export async function checkConnectionAction(_state: SettingsState, form: FormData): Promise<SettingsState> {
-  await requireActionSession("config.manage", form);
+  const session = await requireActionSession("config.manage", form);
   const { providerIdSettings, providerIdClient } = getServices();
-  const environment = text(form, "environment").trim() || "prd";
+  const environment = text(form, "environment").trim() || (await providerIdSettings.view(session.user)).environment;
   if (!isProviderIdEnvironment(environment)) return { check: { ok: false, message: "เลือกสภาพแวดล้อม prd หรือ uat ก่อน" } };
   try {
     const { reached } = await providerIdClient({

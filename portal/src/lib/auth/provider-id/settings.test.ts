@@ -1,7 +1,13 @@
 import { describe, expect, it } from "vitest";
 import { InMemoryAuditStore, createAuditLog } from "../../audit";
 import { ForbiddenError } from "../authorize";
-import { createProviderIdSettings, InMemoryProviderIdSettingStore, ProviderIdSettingsError, type ProviderIdSettingsInput } from "./settings";
+import {
+  createProviderIdSettings,
+  InMemoryProviderIdSettingStore,
+  ProviderIdSettingsError,
+  type ProviderIdServerDefaults,
+  type ProviderIdSettingsInput,
+} from "./settings";
 
 const KEY = Buffer.alloc(32, 5);
 const REDIRECT = "https://portal.hospital.example/login/provider-id/callback";
@@ -19,10 +25,10 @@ const GOOD: ProviderIdSettingsInput = {
   portalMfa: true,
 };
 
-function setup(override?: { healthUrl?: string; apiUrl?: string }) {
+function setup(override?: { healthUrl?: string; apiUrl?: string }, serverDefaults?: ProviderIdServerDefaults) {
   const store = new InMemoryProviderIdSettingStore();
   const auditStore = new InMemoryAuditStore();
-  const settings = createProviderIdSettings({ store, audit: createAuditLog(auditStore), key: KEY, redirectUri: REDIRECT, endpointOverride: override });
+  const settings = createProviderIdSettings({ store, audit: createAuditLog(auditStore), key: KEY, redirectUri: REDIRECT, endpointOverride: override, serverDefaults });
   return { store, auditStore, settings };
 }
 
@@ -138,6 +144,33 @@ describe("Provider ID settings (MOPH ID + Provider ID, ADR 0021)", () => {
     const { settings } = setup();
     await expect(settings.save(admin, { ...GOOD, ...patch }, "c1")).rejects.toBeInstanceOf(ProviderIdSettingsError);
     await settings.save(admin, { ...GOOD, ...patch, enabled: false }, "c2");
+  });
+
+  it("falls back to the server's PROVIDER_ID_* values, like BackOffice, while the page wins", async () => {
+    const server = { environment: "uat" as const, healthClientId: "bo-health", healthClientSecret: "bo-health-secret-1", providerClientId: "bo-provider", providerSecretKey: "bo-provider-key-1" };
+    const { settings } = setup(undefined, server);
+    expect(await settings.view(admin)).toMatchObject({
+      environment: "uat",
+      healthClientId: "",
+      hasHealthClientSecret: false,
+      serverDefaults: { environment: "uat", healthClientId: "bo-health", healthClientSecret: true, providerClientId: "bo-provider", providerSecretKey: true },
+    });
+    // Enabling with every field blank uses the server's client.
+    await settings.save(admin, { ...GOOD, environment: "", healthClientId: "", healthClientSecret: "", providerClientId: "", providerSecretKey: "" }, "c1");
+    expect(await settings.active()).toMatchObject({
+      healthUrl: "https://uat-moph.id.th",
+      healthClientId: "bo-health",
+      healthClientSecret: "bo-health-secret-1",
+      providerClientId: "bo-provider",
+      providerSecretKey: "bo-provider-key-1",
+    });
+    await settings.save(admin, { ...GOOD, healthClientSecret: "", providerSecretKey: "" }, "c2");
+    expect(await settings.active()).toMatchObject({
+      healthUrl: "https://moph.id.th",
+      healthClientId: "health-client",
+      healthClientSecret: "bo-health-secret-1",
+      providerClientId: "provider-client",
+    });
   });
 
   it("is for Security Administrators only", async () => {

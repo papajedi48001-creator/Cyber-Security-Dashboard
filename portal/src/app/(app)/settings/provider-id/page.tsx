@@ -19,13 +19,14 @@ export default async function ProviderIdSettingsPage() {
         csrf={session.csrfToken}
         values={{
           enabled: view.enabled,
-          environment: view.environment,
+          environment: view.storedEnvironment ?? (view.serverDefaults.environment ? "" : "prd"),
           healthClientId: view.healthClientId,
           providerClientId: view.providerClientId,
           hasHealthClientSecret: view.hasHealthClientSecret,
           hasProviderSecretKey: view.hasProviderSecretKey,
           portalMfa: view.portalMfa,
           redirectUri: view.redirectUri,
+          serverDefaults: view.serverDefaults,
           ready,
         }}
       />

@@ -4,6 +4,7 @@ import { createAuditLog, type AuditLog } from "../audit";
 import { createProviderIdClient, type ProviderIdClient } from "../auth/provider-id/client";
 import { createProviderIdFlow, type ProviderIdFlow } from "../auth/provider-id/flow";
 import { createProviderIdSettings, deriveSettingsKey, type ActiveProviderId, type ProviderIdSettings } from "../auth/provider-id/settings";
+import { providerIdServerDefaults } from "../auth/provider-id/server-defaults";
 import { PrismaProviderIdSettingStore } from "../db/provider-id-setting-store";
 import { createAuditReader, type AuditReader } from "../audit-reader";
 import { createAuthService, type AuthService } from "../auth/service";
@@ -103,6 +104,7 @@ export function getServices(): Services {
     key: deriveSettingsKey(config.totpEncryptionKey),
     redirectUri: `${config.portalBaseUrl}/login/provider-id/callback`,
     endpointOverride: config.providerIdEndpoints,
+    serverDefaults: providerIdServerDefaults(),
   });
   let cachedClient: { key: string; client: ProviderIdClient } | undefined;
   const providerIdClient = (active: Omit<ActiveProviderId, "portalMfa">) => {
