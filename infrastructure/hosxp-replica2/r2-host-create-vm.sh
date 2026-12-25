@@ -1,7 +1,7 @@
 #!/bin/bash
 # Proxmox host of replica2: create the VM for the second HOSxP replica (MariaDB 10.11, AlmaLinux 9).
 # Run on the Proxmox host as root:  bash r2-host-create-vm.sh
-# Sizes from this host: RAM = host RAM - HOST_RESERVE_GB, cores = min(threads - 2, 16),
+# Sizes from this host: RAM = host RAM - HOST_RESERVE_GB (default 12; use 4 on a 16 GB host), cores = min(threads - 2, 16),
 # disks on STORAGE: OS 100 GB + data DATA_GB (default min(1500, 85% of free)).
 # Creates nothing if a VM named $NAME already exists. Starts the VM on the installer ISO.
 set -euo pipefail
@@ -21,7 +21,9 @@ pvesm list "${ISO%%:*}" --content iso | awk '{print $1}' | grep -qx "$ISO" || { 
 
 HOST_GB=$(free -g | awk '/^Mem:/{print $2}')
 VM_GB=$(( HOST_GB - HOST_RESERVE_GB ))
-[ "$VM_GB" -ge 24 ] || { echo "host has ${HOST_GB} GB RAM; too little for the replica VM"; exit 1; }
+MIN_VM_GB=${MIN_VM_GB:-8}
+[ "$VM_GB" -ge "$MIN_VM_GB" ] || { echo "host has ${HOST_GB} GB RAM; VM would get ${VM_GB} GB (< ${MIN_VM_GB}). Try HOST_RESERVE_GB=4"; exit 1; }
+[ "$VM_GB" -ge 32 ] || echo "WARNING: VM gets only ${VM_GB} GB RAM; replication works but reports on replica2 will be slow. Add RAM, then raise it with: qm set <vmid> --memory <MB>"
 THREADS=$(nproc); CORES=$(( THREADS - 2 )); [ "$CORES" -le 16 ] || CORES=16; [ "$CORES" -ge 2 ] || CORES=2
 FREE_GB=$(pvesm status --storage "$STORAGE" | awk 'NR==2{printf "%d", $6/1048576}')
 DATA_GB=${DATA_GB:-$(( FREE_GB * 85 / 100 - OS_GB ))}

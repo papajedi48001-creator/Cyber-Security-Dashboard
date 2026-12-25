@@ -40,7 +40,10 @@ mariadbd --version
 
 log "3. config"
 CNF_DIR=/etc/my.cnf.d; [ -d /etc/mysql/mariadb.conf.d ] && CNF_DIR=/etc/mysql/mariadb.conf.d
-RAM_GB=$(free -g | awk '/^Mem:/{print $2}'); BP=$(( RAM_GB * 72 / 100 ))
+RAM_GB=$(free -g | awk '/^Mem:/{print $2}')
+# Small VMs (under 32 GB): smaller share for the buffer pool and a 1 GB MyISAM key buffer, so the two fit in RAM.
+if [ "$RAM_GB" -ge 32 ]; then BP=$(( RAM_GB * 72 / 100 )); KB=4; else BP=$(( RAM_GB * 55 / 100 )); KB=1; fi
+[ "$BP" -ge 1 ] || BP=1
 cat > "$CNF_DIR/60-hosxp-replica.cnf" <<CNF
 # replica2: read-only replica of HOSxP-Master. Written by r2-vm-setup.sh.
 [mariadb]
@@ -66,7 +69,7 @@ innodb_log_file_size           = 4G
 innodb_flush_log_at_trx_commit = 2
 innodb_flush_method            = O_DIRECT
 innodb_io_capacity             = 2000
-key_buffer_size                = 4G
+key_buffer_size                = ${KB}G
 max_allowed_packet             = 1G
 table_open_cache               = 16000
 table_definition_cache         = 16000
