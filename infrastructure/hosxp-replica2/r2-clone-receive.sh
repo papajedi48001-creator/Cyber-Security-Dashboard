@@ -43,6 +43,8 @@ FREE_GB=$(df -BG --output=avail "$DATADIR" | tail -1 | tr -dc 0-9)
 [ "$FREE_GB" -ge "$MIN_FREE_GB" ] || { log "only ${FREE_GB} GB free in $DATADIR"; exit 1; }
 command -v mbstream >/dev/null && command -v ncat >/dev/null || { log "mbstream or ncat missing; run r2-vm-setup.sh"; exit 1; }
 
+command -v openssl >/dev/null || { log "openssl is missing (dnf install openssl)"; exit 1; }
+
 log "stopping MariaDB and emptying $DATADIR (fresh server, no hos)"
 systemctl stop "$SERVICE"
 find "$DATADIR" -mindepth 1 -delete
@@ -55,11 +57,11 @@ fi
 close_fw() { [ "$FW" = 1 ] && firewall-cmd --remove-rich-rule="$RULE" >/dev/null 2>&1; FW=0; }
 trap close_fw EXIT
 
-log "waiting for $SOURCE_IP on port $R2_PORT (start r2-clone-send.sh there now)"
 # Own throw-away certificate: ncat's built-in one uses SHA-1, which AlmaLinux 9 refuses ("invalid digest").
 TLS=$(mktemp -d); trap 'close_fw; rm -rf "$TLS"' EXIT
 openssl req -x509 -newkey rsa:2048 -sha256 -nodes -days 2 -subj "/CN=$(hostname)" \
-  -keyout "$TLS/key.pem" -out "$TLS/cert.pem" 2>/dev/null
+  -keyout "$TLS/key.pem" -out "$TLS/cert.pem" 2>"$TLS/err" || { log "openssl failed: $(cat "$TLS/err")"; exit 1; }
+log "waiting for $SOURCE_IP on port $R2_PORT (start r2-clone-send.sh there now)"
 ncat --ssl --ssl-cert "$TLS/cert.pem" --ssl-key "$TLS/key.pem" -l --allow "$SOURCE_IP" --recv-only "$R2_PORT" \
   | mbstream -x -C "$DATADIR"
 close_fw

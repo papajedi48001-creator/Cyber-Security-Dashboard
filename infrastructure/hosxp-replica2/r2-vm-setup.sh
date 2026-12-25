@@ -35,6 +35,7 @@ if ! command -v mariadbd >/dev/null; then
                *) dnf install -y MariaDB-server MariaDB-backup;; esac
 fi
 # ncat receives the clone stream from the first replica (r2-clone-receive.sh).
+command -v openssl >/dev/null || case "$ID" in ubuntu|debian) apt-get install -y openssl;; *) dnf install -y openssl;; esac
 command -v ncat >/dev/null || case "$ID" in ubuntu|debian) apt-get install -y ncat;; *) dnf install -y nmap-ncat;; esac
 mariadbd --version
 
