@@ -3,8 +3,9 @@
 # then start replication 'hosxp' straight from HOSxP-Master at the GTID the copy was taken at.
 # Needs: r2-vm-setup.sh done, /root/.r2-repl.pass (from r2-handoff.txt), no database hos yet.
 # Start this FIRST (it waits for the sender):
-#   sudo systemd-run --unit=r2-clone -E SOURCE_IP=<first replica IP> -E MASTER_IP=<HOSxP-Master IP> bash /root/hosxp-replica2/r2-clone-receive.sh
-# Watch:  sudo journalctl -u r2-clone -f
+#   sudo bash -c 'SOURCE_IP=<first replica IP> MASTER_IP=<HOSxP-Master IP> nohup setsid bash /root/hosxp-replica2/r2-clone-receive.sh > /var/log/r2-clone.log 2>&1 &'
+# Watch:  sudo tail -f /var/log/r2-clone.log
+# Not systemd-run: see r2-clone-send.sh (SELinux confines mariabackup/mariadbd started from a unit).
 set -euo pipefail
 . "$(dirname "$0")/r2-common.sh"
 SOURCE_IP=${SOURCE_IP:?set SOURCE_IP to the IP of the first replica}
