@@ -42,7 +42,7 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
         )}
         {providerIdEnabled && (
           <>
-            {/* A plain link: the CSP form-action 'self' blocks a form that redirects to the Membership Portal. */}
+            {/* A plain link: the CSP form-action 'self' blocks a form that redirects to MOPH ID. */}
             <a className="provider-id-button" href="/login/provider-id/start">
               <span className="provider-id-logo">
                 <img src={providerIdLogo.src} width={200} height={86} alt="Provider ID" />

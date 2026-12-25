@@ -13,7 +13,7 @@ function respond(result: StartResult, back: string): NextResponse {
   if (result.status === "disabled") return new NextResponse("Not Found", { status: 404 });
   if (result.status !== "redirect") return localRedirect(`${back}?provider_id=${result.status}`);
   const response = NextResponse.redirect(result.url, 303);
-  // Lax: the Membership Portal sends the browser back cross-site, where a Strict cookie is not sent.
+  // Lax: MOPH ID sends the browser back cross-site, where a Strict cookie is not sent.
   response.cookies.set(TRANSACTION_COOKIE, result.cookie, {
     httpOnly: true,
     secure: true,
@@ -28,7 +28,7 @@ function respond(result: StartResult, back: string): NextResponse {
  * Provider ID Login (ADR 0012), or with ?purpose=link a Provider ID Link for the signed-in user.
  * A plain GET link, not a form post: CSP form-action 'self' blocks a form whose redirect leaves the
  * Portal. Linking needs the Strict session cookie, which a cross-site page cannot make the browser send,
- * and it can only ever link the person's own Membership Portal identity to their own session.
+ * and it can only ever link the person's own Provider ID identity to their own session.
  */
 export async function GET(request: NextRequest) {
   const { auth, providerId } = getServices();

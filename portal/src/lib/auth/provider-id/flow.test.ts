@@ -10,16 +10,18 @@ const SECRET = "session-secret-for-tests-only-0000000000";
 const NOW = new Date("2026-12-08T05:00:00Z");
 const CTX = { ip: "192.0.2.10", correlationId: "c-pid" };
 const ACTIVE: ActiveProviderId = {
-  issuer: "https://members.hospital.example",
-  clientId: "security-portal",
-  clientSecret: "x".repeat(48),
+  healthUrl: "https://health.example",
+  apiUrl: "https://provider.example",
+  healthClientId: "health-client",
+  healthClientSecret: "health-secret-not-real",
+  providerClientId: "provider-client",
+  providerSecretKey: "provider-secret-not-real",
   redirectUri: "https://portal.hospital.example/login/provider-id/callback",
-  caCertPem: null,
   portalMfa: true,
 };
 
 function setup(options: { active?: ActiveProviderId | null; outcome?: Error; subject?: string } = {}) {
-  const exchanged: { code: string; verifier: string; nonce: string }[] = [];
+  const exchanged: { code: string }[] = [];
   const begun: { issuer: string; subject: string }[] = [];
   const linked: { sessionId: string; issuer: string; subject: string }[] = [];
   let loginResult: ExternalLoginResult = { ok: true, challenge: "challenge-token" };
@@ -27,15 +29,16 @@ function setup(options: { active?: ActiveProviderId | null; outcome?: Error; sub
   let request: (identity: unknown) => { status: "requested" | "pending" } = () => ({ status: "requested" });
   let linkResult: LinkResult = { ok: true };
   const client: ProviderIdClient = {
-    authorizationUrl: async ({ state, nonce }) => `${ACTIVE.issuer}/oidc/authorize?state=${state}&nonce=${nonce}`,
+    authorizationUrl: async ({ state }) => `${ACTIVE.healthUrl}/oauth/redirect?state=${state}`,
     exchange: async (input) => {
       exchanged.push(input);
       if (options.outcome) throw options.outcome;
-      return { issuer: ACTIVE.issuer, subject: options.subject ?? "member-1", name: "Member One", username: "member.one" };
+      return { issuer: ACTIVE.apiUrl, subject: options.subject ?? "member-1", name: "Member One" };
     },
-    check: async () => ({ keys: 1 }),
+    check: async () => ({ reached: [] }),
   };
   const auditStore = new InMemoryAuditStore();
+  const warnings: string[] = [];
   const flow = createProviderIdFlow({
     active: async () => (options.active === undefined ? ACTIVE : options.active),
     clientFor: () => client,
@@ -57,9 +60,11 @@ function setup(options: { active?: ActiveProviderId | null; outcome?: Error; sub
     audit: createAuditLog(auditStore),
     sessionSecret: SECRET,
     clock: () => NOW,
+    warn: (message) => warnings.push(message),
   });
   return {
     flow,
+    warnings,
     exchanged,
     begun,
     direct,
@@ -75,7 +80,7 @@ async function started(ctx: ReturnType<typeof setup>, purpose: "login" | "link" 
   const result = await ctx.flow.start(purpose, sessionId);
   if (result.status !== "redirect") throw new Error(`not started: ${result.status}`);
   const url = new URL(result.url);
-  return { cookie: result.cookie, state: url.searchParams.get("state")!, nonce: url.searchParams.get("nonce")! };
+  return { cookie: result.cookie, state: url.searchParams.get("state")! };
 }
 
 describe("Provider ID flow: start", () => {
@@ -83,15 +88,13 @@ describe("Provider ID flow: start", () => {
     expect(await setup({ active: null }).flow.start("login")).toEqual({ status: "disabled" });
   });
 
-  it("seals a fresh state, nonce and verifier into the transaction cookie", async () => {
+  it("seals a fresh state into the transaction cookie", async () => {
     const ctx = setup();
     const a = await started(ctx);
     const b = await started(ctx);
     expect(a.state).not.toBe(b.state);
-    expect(a.nonce).not.toBe(a.state);
-    const tx = openTransaction(a.cookie, SECRET, NOW)!;
-    expect(tx).toMatchObject({ state: a.state, nonce: a.nonce, purpose: "login" });
-    expect(tx.verifier).toMatch(/^[A-Za-z0-9_-]{43}$/);
+    expect(a.state).toMatch(/^[A-Za-z0-9_-]{32,}$/);
+    expect(openTransaction(a.cookie, SECRET, NOW)).toEqual({ state: a.state, purpose: "login" });
   });
 
   it("needs a session to start linking", async () => {
@@ -101,16 +104,17 @@ describe("Provider ID flow: start", () => {
     expect(openTransaction(cookie, SECRET, NOW)).toMatchObject({ purpose: "link", sessionId: "s".repeat(64) });
   });
 
-  it("reports an unreachable Membership Portal as unavailable", async () => {
+  it("reports an unreachable MOPH ID as unavailable and logs only the fixed reason", async () => {
     const ctx = setup();
+    const warnings: string[] = [];
     const flow = createProviderIdFlow({
       active: async () => ACTIVE,
       clientFor: () => ({
         authorizationUrl: async () => {
-          throw new ProviderUnavailableError("unreachable");
+          throw new ProviderUnavailableError("unreachable: ENOTFOUND");
         },
         exchange: async () => ({ issuer: "", subject: "" }),
-        check: async () => ({ keys: 0 }),
+        check: async () => ({ reached: [] }),
       }),
       auth: {
         beginExternalLogin: async () => ({ ok: true, challenge: "" }),
@@ -120,27 +124,28 @@ describe("Provider ID flow: start", () => {
       audit: createAuditLog(ctx.auditStore),
       sessionSecret: SECRET,
       clock: () => NOW,
+      warn: (message) => warnings.push(message),
     });
     expect(await flow.start("login")).toEqual({ status: "provider_unavailable" });
+    expect(warnings).toEqual(["Provider ID unavailable (login start): unreachable: ENOTFOUND"]);
   });
 });
 
 describe("Provider ID flow: callback", () => {
-  it("exchanges the code with the sealed verifier and nonce, then opens an MFA challenge", async () => {
+  it("exchanges the code, then opens an MFA challenge", async () => {
     const ctx = setup();
-    const { cookie, state, nonce } = await started(ctx);
+    const { cookie, state } = await started(ctx);
     const result = await ctx.flow.callback({ code: "auth-code", state }, cookie, CTX);
     expect(result).toEqual({ purpose: "login", ok: true, challenge: "challenge-token" });
-    const tx = openTransaction(cookie, SECRET, NOW)!;
-    expect(ctx.exchanged).toEqual([{ code: "auth-code", verifier: tx.verifier, nonce }]);
-    expect(ctx.begun).toEqual([{ issuer: ACTIVE.issuer, subject: "member-1" }]);
+    expect(ctx.exchanged).toEqual([{ code: "auth-code" }]);
+    expect(ctx.begun).toEqual([{ issuer: ACTIVE.apiUrl, subject: "member-1" }]);
   });
 
   it("opens a session straight away when Portal MFA is turned off", async () => {
     const ctx = setup({ active: { ...ACTIVE, portalMfa: false } });
     const { cookie, state } = await started(ctx);
     expect(await ctx.flow.callback({ code: "auth-code", state }, cookie, CTX)).toEqual({ purpose: "login", ok: true, sessionToken: "session-token" });
-    expect(ctx.direct).toEqual([{ issuer: ACTIVE.issuer, subject: "member-1" }]);
+    expect(ctx.direct).toEqual([{ issuer: ACTIVE.apiUrl, subject: "member-1" }]);
     expect(ctx.begun).toEqual([]);
   });
 
@@ -148,7 +153,7 @@ describe("Provider ID flow: callback", () => {
     const ctx = setup();
     const { cookie, state } = await started(ctx, "link", "s".repeat(64));
     expect(await ctx.flow.callback({ code: "c", state }, cookie, CTX)).toEqual({ purpose: "link", ok: true });
-    expect(ctx.linked).toEqual([{ sessionId: "s".repeat(64), issuer: ACTIVE.issuer, subject: "member-1" }]);
+    expect(ctx.linked).toEqual([{ sessionId: "s".repeat(64), issuer: ACTIVE.apiUrl, subject: "member-1" }]);
     expect(ctx.begun).toEqual([]);
     ctx.setLink({ ok: false, reason: "taken" });
     const again = await started(ctx, "link", "s".repeat(64));
@@ -160,7 +165,7 @@ describe("Provider ID flow: callback", () => {
     const { cookie, state } = await started(ctx);
     expect(await ctx.flow.callback({ code: "c", state }, undefined, CTX)).toMatchObject({ ok: false, reason: "bad_request" });
     expect(await ctx.flow.callback({ code: "c", state: "other" }, cookie, CTX)).toMatchObject({ ok: false, reason: "bad_request" });
-    const foreign = sealTransaction({ state, nonce: "n", verifier: "v".repeat(43), purpose: "login" }, "another-secret-000000000000000000", NOW);
+    const foreign = sealTransaction({ state, purpose: "login" }, "another-secret-000000000000000000", NOW);
     expect(await ctx.flow.callback({ code: "c", state }, foreign, CTX)).toMatchObject({ ok: false, reason: "bad_request" });
     expect(ctx.exchanged).toEqual([]);
   });
@@ -172,14 +177,15 @@ describe("Provider ID flow: callback", () => {
     expect(ctx.exchanged).toEqual([]);
   });
 
-  it("reports an unreachable Membership Portal as unavailable, not as bad credentials", async () => {
-    const ctx = setup({ outcome: new ProviderUnavailableError("down") });
+  it("reports an unreachable Provider ID as unavailable, not as bad credentials", async () => {
+    const ctx = setup({ outcome: new ProviderUnavailableError("profile 503") });
     const { cookie, state } = await started(ctx);
     expect(await ctx.flow.callback({ code: "c", state }, cookie, CTX)).toMatchObject({ ok: false, reason: "provider_unavailable" });
+    expect(ctx.warnings).toEqual(["Provider ID unavailable (login callback): profile 503"]);
   });
 
   it("reports a refused code or bad token as rejected, and audits without token contents", async () => {
-    const ctx = setup({ outcome: new ProviderRejectedError("bad signature") });
+    const ctx = setup({ outcome: new ProviderRejectedError("health 400") });
     const { cookie, state } = await started(ctx);
     expect(await ctx.flow.callback({ code: "secret-code-value", state }, cookie, CTX)).toMatchObject({ ok: false, reason: "provider_rejected" });
     const audit = JSON.stringify(ctx.auditStore.records);
@@ -212,7 +218,7 @@ describe("Provider ID flow: callback", () => {
 });
 
 describe("Provider ID flow: first sign-in", () => {
-  it("turns an unlinked sign-in into an access request with the name from the ID token", async () => {
+  it("turns an unlinked sign-in into an access request with the Thai name from Provider ID", async () => {
     const requested: unknown[] = [];
     const ctx = setup();
     ctx.setLogin({ ok: false, reason: "not_linked" });
@@ -222,7 +228,7 @@ describe("Provider ID flow: first sign-in", () => {
     });
     const { cookie, state } = await started(ctx);
     expect(await ctx.flow.callback({ code: "c", state }, cookie, CTX)).toEqual({ purpose: "login", ok: false, reason: "access_requested" });
-    expect(requested).toEqual([{ issuer: ACTIVE.issuer, subject: "member-1", name: "Member One", username: "member.one" }]);
+    expect(requested).toEqual([{ issuer: ACTIVE.apiUrl, subject: "member-1", name: "Member One" }]);
     ctx.setRequest(() => ({ status: "pending" }));
     const again = await started(ctx);
     expect(await ctx.flow.callback({ code: "c", state: again.state }, again.cookie, CTX)).toEqual({ purpose: "login", ok: false, reason: "access_pending" });

@@ -1,6 +1,6 @@
 # Sign in to the Portal with Provider ID through the hospital membership portal
 
-- Status: Accepted
+- Status: Superseded in part by [ADR 0021](0021-sign-in-with-provider-id-directly-like-backoffice.md) (the sign-in route)
 - Date: 2026-12-08
 - Implements the Provider ID part of [ADR 0015](0015-sign-in-with-provider-id-and-thaid.md) through the Membership Portal
 - Amended by [ADR 0020](0020-provider-id-access-requests-and-optional-portal-mfa.md): Portal MFA can be turned off, and a first sign-in becomes an access request

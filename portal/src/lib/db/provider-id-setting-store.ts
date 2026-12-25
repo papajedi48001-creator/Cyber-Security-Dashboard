@@ -1,5 +1,5 @@
 import type { Prisma, PrismaClient } from "@prisma/client";
-import type { ProviderIdSettingRecord, ProviderIdSettingStore } from "../auth/provider-id/settings";
+import { isProviderIdEnvironment, type ProviderIdSettingRecord, type ProviderIdSettingStore } from "../auth/provider-id/settings";
 
 type Db = PrismaClient | Prisma.TransactionClient;
 const ID = "default";
@@ -12,10 +12,11 @@ export class PrismaProviderIdSettingStore implements ProviderIdSettingStore {
     return r
       ? {
           enabled: r.enabled,
-          issuer: r.issuer,
-          clientId: r.clientId,
-          clientSecretEnc: r.clientSecretEnc,
-          caCertPem: r.caCertPem,
+          environment: isProviderIdEnvironment(r.environment) ? r.environment : "prd",
+          healthClientId: r.healthClientId,
+          healthClientSecretEnc: r.healthClientSecretEnc,
+          providerClientId: r.providerClientId,
+          providerSecretKeyEnc: r.providerSecretKeyEnc,
           portalMfa: r.portalMfa,
           updatedAt: r.updatedAt,
           updatedById: r.updatedById,
@@ -26,10 +27,11 @@ export class PrismaProviderIdSettingStore implements ProviderIdSettingStore {
   async save(record: ProviderIdSettingRecord): Promise<void> {
     const data = {
       enabled: record.enabled,
-      issuer: record.issuer,
-      clientId: record.clientId,
-      clientSecretEnc: record.clientSecretEnc,
-      caCertPem: record.caCertPem,
+      environment: record.environment,
+      healthClientId: record.healthClientId,
+      healthClientSecretEnc: record.healthClientSecretEnc,
+      providerClientId: record.providerClientId,
+      providerSecretKeyEnc: record.providerSecretKeyEnc,
       portalMfa: record.portalMfa,
       updatedById: record.updatedById,
     };

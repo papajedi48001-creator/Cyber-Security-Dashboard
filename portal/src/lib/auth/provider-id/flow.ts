@@ -1,12 +1,10 @@
-// Provider ID Login and Provider ID Link through the Membership Portal (ADR 0012).
-// start() sends the browser to the Membership Portal; callback() finishes either a sign-in
+// Provider ID Login and Provider ID Link (ADR 0012, ADR 0021).
+// start() sends the browser to MOPH ID; callback() finishes either a sign-in
 // (an MFA challenge, not yet a session) or a link for the signed-in user who started it.
-import { timingSafeEqual } from "node:crypto";
+import { randomBytes, timingSafeEqual } from "node:crypto";
 import type { AuditLog } from "../../audit";
 import type { AuthService, LinkResult } from "../service";
 import {
-  newOpaqueValue,
-  newPkceVerifier,
   ProviderRejectedError,
   ProviderUnavailableError,
   type ProviderIdClient,
@@ -41,6 +39,8 @@ export interface ProviderIdFlowDeps {
   audit: AuditLog;
   sessionSecret: string;
   clock?: () => Date;
+  /** Server log for why MOPH ID or Provider ID was unavailable; the page shows only a generic message. */
+  warn?: (message: string) => void;
 }
 
 function sameText(a: string, b: string): boolean {
@@ -49,9 +49,21 @@ function sameText(a: string, b: string): boolean {
   return x.length === y.length && timingSafeEqual(x, y);
 }
 
-export function createProviderIdFlow({ active, clientFor, auth, audit, sessionSecret, clock = () => new Date() }: ProviderIdFlowDeps) {
+export function createProviderIdFlow({
+  active,
+  clientFor,
+  auth,
+  audit,
+  sessionSecret,
+  clock = () => new Date(),
+  warn = (message) => console.warn(message),
+}: ProviderIdFlowDeps) {
+  // The reason is a fixed code from the client (never a secret, code or token).
+  const unavailable = (purpose: Purpose, step: string, error: ProviderUnavailableError) =>
+    warn(`Provider ID unavailable (${purpose} ${step}): ${error.reason}`);
+
   async function refuse(purpose: Purpose, reason: FlowFailure, context: { ip: string; correlationId: string }): Promise<CallbackResult> {
-    // Neither the code nor anything from the ID token goes into the audit trail.
+    // Neither the code nor anything from Provider ID goes into the audit trail.
     await audit.append({
       actor: { id: null, label: "anonymous" },
       action: purpose === "login" ? "auth.login_failed" : "user.external_identity_link_refused",
@@ -67,17 +79,18 @@ export function createProviderIdFlow({ active, clientFor, auth, audit, sessionSe
       const settings = await active();
       if (!settings) return { status: "disabled" };
       if (purpose === "link" && !sessionId) return { status: "bad_request" };
-      const state = newOpaqueValue();
-      const nonce = newOpaqueValue();
-      const verifier = newPkceVerifier();
+      const state = randomBytes(32).toString("base64url");
       let url: string;
       try {
-        url = await clientFor(settings).authorizationUrl({ state, nonce, verifier });
+        url = await clientFor(settings).authorizationUrl({ state });
       } catch (error) {
-        if (error instanceof ProviderUnavailableError) return { status: "provider_unavailable" };
+        if (error instanceof ProviderUnavailableError) {
+          unavailable(purpose, "start", error);
+          return { status: "provider_unavailable" };
+        }
         throw error;
       }
-      const cookie = sealTransaction({ state, nonce, verifier, purpose, ...(sessionId ? { sessionId } : {}) }, sessionSecret, clock());
+      const cookie = sealTransaction({ state, purpose, ...(sessionId ? { sessionId } : {}) }, sessionSecret, clock());
       return { status: "redirect", url, cookie };
     },
 
@@ -96,10 +109,13 @@ export function createProviderIdFlow({ active, clientFor, auth, audit, sessionSe
 
       let claims: ProviderIdentityClaims;
       try {
-        claims = await clientFor(settings).exchange({ code: query.code, verifier: tx.verifier, nonce: tx.nonce });
+        claims = await clientFor(settings).exchange({ code: query.code });
       } catch (error) {
         if (error instanceof ProviderRejectedError) return refuse(purpose, "provider_rejected", context);
-        if (error instanceof ProviderUnavailableError) return refuse(purpose, "provider_unavailable", context);
+        if (error instanceof ProviderUnavailableError) {
+          unavailable(purpose, "callback", error);
+          return refuse(purpose, "provider_unavailable", context);
+        }
         throw error;
       }
 
