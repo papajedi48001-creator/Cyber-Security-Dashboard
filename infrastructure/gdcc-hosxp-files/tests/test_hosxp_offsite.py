@@ -382,6 +382,17 @@ class StoreTestCase(StoreFixture, unittest.TestCase):
         self.assertEqual(remaining, ["MySQL_backup_a_20261124000103.ZIP", "MySQL_backup_a_20261126000103.ZIP"])
         self.assertFalse((self.store / "MySQL_backup_a_20261122000103.ZIP.sha256").exists())
 
+    def test_prunes_by_backup_date_not_by_name_when_the_server_changed(self):
+        # The backup moved from .254 to .252: "...252_hos_..." sorts before "...254_11093_..." by name,
+        # so pruning by name deleted every new .252 file and kept the old .254 ones (Dec 2026).
+        old = ["MySQL_backup_192.168.1.254_11093_20261206000104.ZIP", "MySQL_backup_192.168.1.254_11093_20261208000104.ZIP"]
+        new = ["MySQL_backup_192.168.1.252_hos_20261224000100.ZIP", "MySQL_backup_192.168.1.252_hos_20261225000100.ZIP"]
+        for name in old + new:
+            (self.store / name).write_bytes(b"x")
+        result = self.run_store(used_percent=100.0)
+        self.assertEqual(result["pruned"], old)
+        self.assertEqual(sorted(p.name for p in self.store.glob("*.ZIP")), new)
+
     def test_never_deletes_the_last_backups_even_when_full(self):
         (self.store / "MySQL_backup_a_20261126000103.ZIP").write_bytes(b"x")
         result = self.run_store(used_percent=99.0)
@@ -551,6 +562,13 @@ class ManagedStoreTestCase(StoreFixture, unittest.TestCase):
         self.assertEqual([p["file"] for p in status["pruned"]], ["MySQL_backup_a_20261122000103.ZIP"])
         self.run_managed(used_percent=50.0)
         self.assertEqual([p["file"] for p in self.read_status()["pruned"]], ["MySQL_backup_a_20261122000103.ZIP"])
+
+    def test_status_lists_files_newest_backup_first_across_servers(self):
+        names = ["MySQL_backup_192.168.1.254_11093_20261208000104.ZIP", "MySQL_backup_192.168.1.252_hos_20261225000100.ZIP"]
+        for name in names:
+            (self.store / name).write_bytes(b"x")
+        self.run_managed(used_percent=50.0)
+        self.assertEqual([f["name"] for f in self.read_status()["files"]], list(reversed(names)))
 
 
 class SyncTestCase(unittest.TestCase):

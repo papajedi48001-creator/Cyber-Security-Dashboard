@@ -127,7 +127,10 @@ export function evaluateFilesStatus(status: FilesStatus | null, now: Date): File
   const usedPercent = Math.round((1000 * status.volume.usedBytes) / status.volume.totalBytes) / 10;
   const level: VolumeLevel = usedPercent > status.maxUsePercent ? "pruning" : usedPercent > EXPAND_AT_PERCENT ? "expand" : "ok";
 
-  const ordered = [...status.files].sort((a, b) => b.name.localeCompare(a.name));
+  // Newest backup first by the timestamp in the name: names differ per server ("..._252_hos_..." sorts
+  // before "..._254_11093_..."), so ordering by name alone put old files from the previous server first.
+  const stamp = (name: string) => /_(\d{14})\.zip$/i.exec(name)?.[1] ?? "";
+  const ordered = [...status.files].sort((a, b) => `${stamp(b.name)} ${b.name}`.localeCompare(`${stamp(a.name)} ${a.name}`));
   const files = ordered.map((f, index) => {
     const others = median(ordered.filter((o) => o !== f).map((o) => o.sizeBytes));
     return {
