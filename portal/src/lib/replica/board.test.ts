@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { boardSummary, compareMatrix } from "./board";
+import { boardSummary, compareMatrix, pairTone, replicaKind } from "./board";
 
 const server = (name: string, state: string, lag: number | null = 0) => ({ name, view: { state: state as never, check: { lagSeconds: lag } } });
 const table = (t: string, state: string, difference: number | null = 0) => ({ table: t, state: state as never, difference });
@@ -50,5 +50,35 @@ describe("compareMatrix", () => {
     expect(m.map((r) => r.table)).toEqual(["hos.a", "hos.b", "hos.c"]);
     expect(m[0]!.cells.map((c) => c?.state ?? null)).toEqual(["match", null]);
     expect(m[1]!.cells[1]).toMatchObject({ state: "behind", difference: 12 });
+  });
+});
+
+describe("pairTone", () => {
+  it("is ok only when every table matches", () => {
+    expect(pairTone([table("a", "match"), table("b", "match")])).toBe("ok");
+    expect(pairTone([table("a", "match"), table("b", "behind", 3)])).toBe("warn");
+    expect(pairTone([table("a", "match"), table("b", "error")])).toBe("bad");
+    expect(pairTone([table("a", "stale"), table("b", "mismatch", 1)])).toBe("bad");
+  });
+
+  it("is unknown, never ok, when a result is stale or there are no tables", () => {
+    expect(pairTone([table("a", "match"), table("b", "stale", null)])).toBe("unknown");
+    expect(pairTone([table("a", "behind", 3), table("b", "stale", null)])).toBe("unknown");
+    expect(pairTone([])).toBe("unknown");
+  });
+});
+
+describe("replicaKind", () => {
+  it("draws a server for a replica on the hospital network", () => {
+    expect(replicaKind("HOSxP >> Replica1", "10.0.0.5")).toBe("server");
+    expect(replicaKind("HOSxP >> Replica1", "172.20.0.5")).toBe("server");
+    expect(replicaKind("HOSxP >> Replica1", "hosxp-replica")).toBe("server");
+  });
+
+  it("draws a cloud for GDCC, a tunnel on the Portal host, or a public address", () => {
+    expect(replicaKind("HOSxP >> GDCC Replica", "10.0.0.5")).toBe("cloud");
+    expect(replicaKind("HOSxP >> DGCC Replica", "10.0.0.5")).toBe("cloud");
+    expect(replicaKind("Offsite", "host.docker.internal")).toBe("cloud");
+    expect(replicaKind("Offsite", "203.0.113.7")).toBe("cloud");
   });
 });

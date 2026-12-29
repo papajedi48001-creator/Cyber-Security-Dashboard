@@ -502,7 +502,16 @@ pre.wrap { white-space: pre-wrap; overflow-wrap: anywhere; }
 
 .rb-matrix { display: grid; min-width: 640px; }
 .rb-matrix-head, .rb-matrix-row { display: contents; }
-.rb-matrix-head > span { padding: 10px 12px; font-size: var(--fs-small); color: var(--ink-soft); border-bottom: 1px solid var(--rule); }
+.rb-matrix-head > span { --led: var(--grey); display: flex; flex-direction: column; align-items: center; gap: 2px; text-align: center; padding: 14px 12px 10px; border-bottom: 1px solid var(--rule); background: linear-gradient(#eef4f2, var(--paper)); }
+.rb-matrix-head svg { flex: none; margin-bottom: 4px; }
+.rb-matrix-head b { font-weight: 600; font-size: 14px; line-height: 1.35; color: var(--ink); }
+.rb-pic-led { fill: var(--led); }
+.rb-matrix-head > .rb-pic-ok { --led: #37b463; }
+.rb-matrix-head > .rb-pic-warn { --led: var(--yellow); }
+.rb-matrix-head > .rb-pic-bad { --led: #e5392f; }
+/* Unknown looks unknown: hatched, with a washed-out picture and grey lights. */
+.rb-matrix-head > .rb-pic-unknown { background: var(--hatch); }
+.rb-pic-unknown svg { filter: grayscale(1); opacity: 0.6; }
 .rb-matrix-row > * { padding: 10px 12px; border-bottom: 1px solid #e3eae8; animation: rb-rise 0.4s ease-out both; animation-delay: inherit; }
 .rb-matrix-head > :first-child, .rb-matrix-row > :first-child { padding-left: 18px; }
 .rb-matrix .rb-num { text-align: right; }
@@ -597,3 +606,13 @@ pre.wrap { white-space: pre-wrap; overflow-wrap: anywhere; }
   .split-col a { flex: none; white-space: nowrap; padding: 7px 10px; }
   .split-col a[aria-current="page"] { box-shadow: inset 0 -3px 0 var(--teal); }
 }
+
+/* Table comparison settings: pairs dragged into order by their handle. */
+/* No scroll anchoring: when two cards swap, the browser would otherwise jump the page by a card. */
+.pair-order { display: flex; flex-direction: column; overflow-anchor: none; }
+.pair-card { display: grid; gap: 12px; }
+.pair-card.dragging { outline: 2px solid var(--teal); box-shadow: 0 10px 26px rgba(11, 59, 58, 0.22); position: relative; z-index: 1; user-select: none; }
+.pair-title { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.drag-handle { flex: none; display: grid; place-items: center; width: 36px; height: 40px; padding: 0; border: 1px solid var(--rule); border-radius: 8px; background: var(--paper); color: var(--ink-soft); cursor: grab; touch-action: none; }
+.drag-handle:hover { background: var(--teal-wash); color: var(--teal-deep); }
+.dragging .drag-handle { cursor: grabbing; }
