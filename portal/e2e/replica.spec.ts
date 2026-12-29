@@ -114,6 +114,12 @@ test("the comparison head pictures each replica with an honest light, and follow
     const from = (await handle("Replica2").boundingBox())!;
     await page.mouse.move(from.x + 10, from.y + 10);
     await page.mouse.down();
+    // Record how the page scrolls during the drag; it must only go up, never jump when two cards swap.
+    await page.evaluate(() => {
+      const w = window as unknown as { scrolls: number[] };
+      w.scrolls = [window.scrollY];
+      window.addEventListener("scroll", () => w.scrolls.push(window.scrollY));
+    });
     // Hold near the top edge: the page scrolls by itself until the card passes the first pair.
     await page.mouse.move(from.x + 12, 40, { steps: 5 });
     await expect(async () => {
@@ -121,6 +127,8 @@ test("the comparison head pictures each replica with an honest light, and follow
       const dragged = (await page.locator(".pair-card.dragging").boundingBox())!.y;
       expect(dragged).toBeLessThan(await box(".pair-card:not(.dragging)"));
     }).toPass({ timeout: 5000 });
+    const scrolls = await page.evaluate(() => (window as unknown as { scrolls: number[] }).scrolls);
+    expect(scrolls.filter((y, i) => i > 0 && y > scrolls[i - 1]! + 1)).toEqual([]);
     await page.screenshot({ path: "test-results/pair-dragging.png" });
     await page.mouse.up();
     await expect(page.getByText("บันทึกลำดับแล้ว")).toBeVisible();

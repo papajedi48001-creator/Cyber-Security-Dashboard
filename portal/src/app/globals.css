@@ -608,7 +608,8 @@ pre.wrap { white-space: pre-wrap; overflow-wrap: anywhere; }
 }
 
 /* Table comparison settings: pairs dragged into order by their handle. */
-.pair-order { display: flex; flex-direction: column; }
+/* No scroll anchoring: when two cards swap, the browser would otherwise jump the page by a card. */
+.pair-order { display: flex; flex-direction: column; overflow-anchor: none; }
 .pair-card { display: grid; gap: 12px; }
 .pair-card.dragging { outline: 2px solid var(--teal); box-shadow: 0 10px 26px rgba(11, 59, 58, 0.22); position: relative; z-index: 1; user-select: none; }
 .pair-title { display: flex; align-items: center; gap: 10px; min-width: 0; }

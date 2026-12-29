@@ -16,6 +16,7 @@ export interface PairItem {
 }
 
 const EDGE = 90;
+const SCROLL_PER_MS = 0.7;
 
 export function PairOrder({ csrf, items }: { csrf: string; items: PairItem[] }) {
   const server = items.map((i) => i.id).join("\n");
@@ -61,10 +62,14 @@ export function PairOrder({ csrf, items }: { csrf: string; items: PairItem[] }) 
   const dragging = drag !== null;
   useEffect(() => {
     if (!dragging) return;
-    let frame = requestAnimationFrame(function tick() {
-      const step = pointerY.current < EDGE ? -12 : pointerY.current > window.innerHeight - EDGE ? 12 : 0;
-      if (step) {
-        window.scrollBy(0, step);
+    let last = performance.now();
+    let frame = requestAnimationFrame(function tick(now) {
+      // By time, not by frame, so it is as fast on a slow computer as on a 120 Hz screen.
+      const step = Math.min(Math.max(now - last, 0), 100) * SCROLL_PER_MS;
+      last = now;
+      const direction = pointerY.current < EDGE ? -1 : pointerY.current > window.innerHeight - EDGE ? 1 : 0;
+      if (direction) {
+        window.scrollBy(0, direction * step);
         place();
       }
       frame = requestAnimationFrame(tick);
