@@ -606,3 +606,12 @@ pre.wrap { white-space: pre-wrap; overflow-wrap: anywhere; }
   .split-col a { flex: none; white-space: nowrap; padding: 7px 10px; }
   .split-col a[aria-current="page"] { box-shadow: inset 0 -3px 0 var(--teal); }
 }
+
+/* Table comparison settings: pairs dragged into order by their handle. */
+.pair-order { display: flex; flex-direction: column; }
+.pair-card { display: grid; gap: 12px; }
+.pair-card.dragging { outline: 2px solid var(--teal); box-shadow: 0 10px 26px rgba(11, 59, 58, 0.22); position: relative; z-index: 1; user-select: none; }
+.pair-title { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.drag-handle { flex: none; display: grid; place-items: center; width: 36px; height: 40px; padding: 0; border: 1px solid var(--rule); border-radius: 8px; background: var(--paper); color: var(--ink-soft); cursor: grab; touch-action: none; }
+.drag-handle:hover { background: var(--teal-wash); color: var(--teal-deep); }
+.dragging .drag-handle { cursor: grabbing; }

@@ -61,6 +61,15 @@ export async function saveTableCompareAction(_state: TableCompareFormState, form
   }, form);
 }
 
+/** Saves the order of the pairs; "order" holds the ids joined by commas (a form turns \n into \r\n). */
+export async function reorderTableCompareAction(form: FormData): Promise<TableCompareFormState> {
+  const session = await requireActionSession("config.manage", form);
+  return guard(async () => {
+    await getServices().tableCompare.reorder(session.user, field(form, "order").split(",").filter(Boolean), newCorrelationId());
+    return "บันทึกลำดับแล้ว หน้า MariaDB Replica จะเรียงตามนี้";
+  });
+}
+
 export async function toggleTableCompareAction(_state: TableCompareFormState, form: FormData): Promise<TableCompareFormState> {
   const session = await requireActionSession("config.manage", form);
   const enabled = field(form, "enabled") === "true";

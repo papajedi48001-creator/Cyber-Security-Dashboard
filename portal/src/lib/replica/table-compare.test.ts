@@ -143,6 +143,35 @@ describe("table compare settings", () => {
     expect(await none.duePairs(NOW)).toEqual([]);
   });
 
+  it("lists pairs in the order an administrator set, for settings and for the display page", async () => {
+    const { service, auditStore } = setup();
+    const ids: string[] = [];
+    for (const name of ["A", "B", "C"]) ids.push(await service.add(admin, { ...INPUT, name }, "c1"));
+    const [a, b, c] = ids as [string, string, string];
+    await service.reorder(admin, [c, a, b], "c2");
+    expect((await service.list(admin)).map((p) => p.name)).toEqual(["C", "A", "B"]);
+    expect((await service.listForDisplay()).map((p) => p.name)).toEqual(["C", "A", "B"]);
+    expect(auditStore.records.at(-1)).toMatchObject({ action: "table_compare.reordered" });
+
+    // An edit or a worker run must not move a pair, and a new pair goes last.
+    await service.update(admin, c, { ...INPUT, name: "C2", masterSecret: "", replicaSecret: "" }, "c3");
+    await service.markRun(a, NOW);
+    await service.add(admin, { ...INPUT, name: "D" }, "c4");
+    expect((await service.list(admin)).map((p) => p.name)).toEqual(["C2", "A", "B", "D"]);
+  });
+
+  it("ignores unknown and repeated ids when reordering, keeps unnamed pairs, and skips the audit when nothing moved", async () => {
+    const { service, auditStore } = setup();
+    const a = await service.add(admin, { ...INPUT, name: "A" }, "c1");
+    const b = await service.add(admin, { ...INPUT, name: "B" }, "c1");
+    const before = auditStore.records.length;
+    await service.reorder(admin, [a, b], "c2");
+    expect(auditStore.records.length).toBe(before);
+    await service.reorder(admin, [b, "nope", b], "c3");
+    expect((await service.list(admin)).map((p) => p.name)).toEqual(["B", "A"]);
+    await expect(service.reorder(operator, [a, b], "c4")).rejects.toThrow(ForbiddenError);
+  });
+
   it("is for administrators only", async () => {
     const { service } = setup();
     await expect(service.list(operator)).rejects.toThrow(ForbiddenError);
