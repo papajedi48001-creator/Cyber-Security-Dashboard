@@ -113,3 +113,21 @@ export function compareMatrix<T extends TableLike>(comparisons: { pair: { id: st
   for (const c of comparisons) for (const t of c.tables) if (!names.includes(t.table)) names.push(t.table);
   return names.map((table) => ({ table, cells: comparisons.map((c) => c.tables.find((t) => t.table === table) ?? null) }));
 }
+
+/** One tone for a whole pair, for the light on its picture. A stale result makes the pair unknown, never ok. */
+export function pairTone(tables: TableLike[]): Tone {
+  if (tables.some((t) => t.state === "mismatch" || t.state === "error")) return "bad";
+  if (tables.length === 0 || tables.some((t) => t.state === "stale")) return "unknown";
+  return tables.some((t) => t.state === "behind") ? "warn" : "ok";
+}
+
+const PRIVATE_IPV4 = /^(?:10\.|127\.|192\.168\.|172\.(?:1[6-9]|2\d|3[01])\.)/;
+
+/**
+ * Which picture stands for the replica. The GDCC replica is reached through a tunnel on the Portal
+ * host, so its address alone does not say "cloud"; the pair's name counts too ("DGCC" is a common typo).
+ */
+export function replicaKind(name: string, host: string): "server" | "cloud" {
+  if (/gdcc|dgcc|cloud|คลาวด์/i.test(name) || host === "host.docker.internal") return "cloud";
+  return /^\d+(?:\.\d+){3}$/.test(host) && !PRIVATE_IPV4.test(host) ? "cloud" : "server";
+}

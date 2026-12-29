@@ -502,7 +502,16 @@ pre.wrap { white-space: pre-wrap; overflow-wrap: anywhere; }
 
 .rb-matrix { display: grid; min-width: 640px; }
 .rb-matrix-head, .rb-matrix-row { display: contents; }
-.rb-matrix-head > span { padding: 10px 12px; font-size: var(--fs-small); color: var(--ink-soft); border-bottom: 1px solid var(--rule); }
+.rb-matrix-head > span { --led: var(--grey); display: flex; flex-direction: column; align-items: center; gap: 2px; text-align: center; padding: 14px 12px 10px; border-bottom: 1px solid var(--rule); background: linear-gradient(#eef4f2, var(--paper)); }
+.rb-matrix-head svg { flex: none; margin-bottom: 4px; }
+.rb-matrix-head b { font-weight: 600; font-size: 14px; line-height: 1.35; color: var(--ink); }
+.rb-pic-led { fill: var(--led); }
+.rb-matrix-head > .rb-pic-ok { --led: #37b463; }
+.rb-matrix-head > .rb-pic-warn { --led: var(--yellow); }
+.rb-matrix-head > .rb-pic-bad { --led: #e5392f; }
+/* Unknown looks unknown: hatched, with a washed-out picture and grey lights. */
+.rb-matrix-head > .rb-pic-unknown { background: var(--hatch); }
+.rb-pic-unknown svg { filter: grayscale(1); opacity: 0.6; }
 .rb-matrix-row > * { padding: 10px 12px; border-bottom: 1px solid #e3eae8; animation: rb-rise 0.4s ease-out both; animation-delay: inherit; }
 .rb-matrix-head > :first-child, .rb-matrix-row > :first-child { padding-left: 18px; }
 .rb-matrix .rb-num { text-align: right; }

@@ -1,3 +1,4 @@
+import { PrismaClient } from "@prisma/client";
 import { expect, test } from "@playwright/test";
 import { E2E_ENV, storageFile } from "./env";
 
@@ -65,4 +66,46 @@ test("the MariaDB Replica page compares master and replica from the reports", as
   await expect(pair.getByRole("row").filter({ hasText: "hos_extra" })).toContainText("ไม่ได้ทำสำเนา");
   await expect(pair.getByRole("row").filter({ has: page.getByRole("cell", { name: "hos", exact: true }) })).toContainText("ตรงกัน");
   await page.screenshot({ path: "test-results/replica-page.png", fullPage: true });
+});
+
+// Synthetic pairs and counts; the secrets are never opened because the worker does not run here.
+test("the comparison head pictures each replica, with a light that is only green when every table matches", async ({ browser }) => {
+  const prisma = new PrismaClient({ datasources: { db: { url: E2E_ENV.DATABASE_URL } } });
+  const at = new Date();
+  const old = new Date(at.getTime() - 24 * 3600_000);
+  const side = { masterHost: "192.0.2.1", masterPort: 3306, masterUser: "u", masterSecretEnc: "-", replicaPort: 3306, replicaUser: "u", replicaSecretEnc: "-" };
+  const pairs = [
+    { id: "e2e-pair-1", name: "E2E >> Replica1", replicaHost: "10.0.0.2", checkedAt: at, error: null },
+    { id: "e2e-pair-2", name: "E2E >> GDCC Replica", replicaHost: "host.docker.internal", checkedAt: old, error: null },
+    { id: "e2e-pair-3", name: "E2E >> Replica2", replicaHost: "10.0.0.3", checkedAt: at, error: "max_statement_time exceeded" },
+  ];
+  const ids = pairs.map((p) => p.id);
+  const clear = async () => {
+    await prisma.tableCompareResult.deleteMany({ where: { pairId: { in: ids } } });
+    await prisma.tableComparePair.deleteMany({ where: { id: { in: ids } } });
+  };
+  try {
+    await clear();
+    for (const [i, { checkedAt, error, ...p }] of pairs.entries()) {
+      const createdAt = new Date(at.getTime() + i);
+      await prisma.tableComparePair.create({
+        data: { ...side, ...p, tables: "hos.a\nhos.b", intervalMinutes: 60, enabled: true, lastRunAt: checkedAt, createdAt, updatedAt: createdAt, updatedBy: "e2e" },
+      });
+      for (const tableName of ["hos.a", "hos.b"]) {
+        const failed = tableName === "hos.b" ? error : null;
+        await prisma.tableCompareResult.create({ data: { pairId: p.id, tableName, masterRows: 1000, replicaRows: failed ? null : 1000, replicaError: failed, checkedAt } });
+      }
+    }
+    const page = await (await browser.newContext({ storageState: storageFile("admin") })).newPage();
+    await page.goto("/replica");
+    const head = (name: string) => page.getByRole("columnheader").filter({ hasText: name });
+    await expect(head("Replica1")).toHaveAttribute("title", "ตรงกันทุกตาราง");
+    await expect(head("GDCC")).toHaveAttribute("title", /ไม่ทราบ/);
+    await expect(head("Replica2")).toHaveAttribute("title", /อ่านไม่ได้/);
+    await expect(page.getByRole("columnheader").locator("svg")).toHaveCount(5);
+    await page.getByRole("region", { name: "เทียบตาราง master / replica" }).screenshot({ path: "test-results/compare-head.png" });
+  } finally {
+    await clear();
+    await prisma.$disconnect();
+  }
 });

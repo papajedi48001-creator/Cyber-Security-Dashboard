@@ -1,8 +1,9 @@
 import Link from "next/link";
 import { ModuleHeader } from "@/components/ModuleHeader";
 import { can } from "@/lib/auth/authorize";
-import { boardSummary, compareMatrix } from "@/lib/replica/board";
+import { boardSummary, compareMatrix, pairTone, replicaKind, type Tone } from "@/lib/replica/board";
 import { StatCard } from "@/components/Board";
+import { DatabasePicture, ReplicaPicture, TablePicture } from "@/components/ComparePictures";
 import { loadGdccStatuses, loadServerStatuses, loadTableComparisons, type ServerStatus, type TableComparison } from "@/lib/replica/server-status";
 import { describeCompareError, type TableState } from "@/lib/replica/table-compare";
 import type { ReplicaViewState } from "@/lib/replica/status";
@@ -133,6 +134,13 @@ function Cell({ cell }: { cell: TableComparison["tables"][number] | null }) {
   );
 }
 
+const PAIR_TONE: Record<Tone, string> = {
+  ok: "ตรงกันทุกตาราง",
+  warn: "มีตารางที่ replica ตามหลัง",
+  bad: "มีตารางที่ไม่ตรงกันหรืออ่านไม่ได้",
+  unknown: "ไม่ทราบ (มีตารางที่ยังไม่มีผลล่าสุด)",
+};
+
 function Matrix({ comparisons }: { comparisons: TableComparison[] }) {
   const rows = compareMatrix(comparisons);
   const cols = `minmax(140px, 1fr) 130px repeat(${comparisons.length}, minmax(170px, 1fr))`;
@@ -140,17 +148,26 @@ function Matrix({ comparisons }: { comparisons: TableComparison[] }) {
     <div className="table-wrap">
       <div className="rb-matrix" style={{ gridTemplateColumns: cols }} role="table" aria-label="เทียบตาราง master / replica">
         <div className="rb-matrix-head" role="row">
-          <span role="columnheader">ตาราง</span>
-          <span role="columnheader" className="rb-num">แถว master</span>
-          {comparisons.map((c) => (
-            <span role="columnheader" key={c.pair.id}>
-              → {c.pair.name}
-              <span className="muted small">
-                {" "}
-                ทุก {c.pair.intervalMinutes} นาที · {at(c.pair.lastRunAt)}
+          <span role="columnheader">
+            <TablePicture />
+            <b>ตาราง</b>
+          </span>
+          <span role="columnheader">
+            <DatabasePicture />
+            <b>แถว master</b>
+          </span>
+          {comparisons.map((c) => {
+            const tone = pairTone(c.tables);
+            return (
+              <span role="columnheader" key={c.pair.id} className={`rb-pic-${tone}`} title={PAIR_TONE[tone]}>
+                <ReplicaPicture kind={replicaKind(c.pair.name, c.pair.replicaHost)} />
+                <b>{c.pair.name}</b>
+                <span className="muted small">
+                  ทุก {c.pair.intervalMinutes} นาที · {at(c.pair.lastRunAt)}
+                </span>
               </span>
-            </span>
-          ))}
+            );
+          })}
         </div>
         {rows.map((r, i) => {
           const masterRows = r.cells.find((c) => c?.result?.master.rows != null)?.result?.master.rows;
