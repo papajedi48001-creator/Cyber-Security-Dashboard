@@ -512,11 +512,29 @@ pre.wrap { white-space: pre-wrap; overflow-wrap: anywhere; }
 /* Unknown looks unknown: hatched, with a washed-out picture and grey lights. */
 .rb-matrix-head > .rb-pic-unknown { background: var(--hatch); }
 .rb-pic-unknown svg { filter: grayscale(1); opacity: 0.6; }
-.rb-matrix-row > * { padding: 10px 12px; border-bottom: 1px solid #e3eae8; animation: rb-rise 0.4s ease-out both; animation-delay: inherit; }
+.rb-matrix-row > * { display: flex; align-items: center; padding: 10px 12px; border-bottom: 1px solid #e3eae8; animation: rb-rise 0.4s ease-out both; animation-delay: inherit; }
 .rb-matrix-head > :first-child, .rb-matrix-row > :first-child { padding-left: 18px; }
-.rb-matrix .rb-num { text-align: right; }
+.rb-matrix .rb-num { justify-content: flex-end; }
+.rb-matrix-head > :first-child { align-items: flex-start; text-align: left; }
+.rb-matrix-head > :nth-child(2) { align-items: flex-end; text-align: right; }
+/* The drawings sit inside a wider box; pull them to the text edge of their column. */
+.rb-matrix-head > :first-child svg { margin-left: -9px; }
+.rb-matrix-head > :nth-child(2) svg { margin-right: -13px; }
+.rb-matrix-row > :nth-child(n + 3) { justify-content: center; text-align: center; }
+.rb-matrix-row .rb-cell { align-items: center; }
+/* Table name with its mark, coloured by kind of work; these colours never mean a state. */
+.rb-table { gap: 10px; }
+.rb-table b { display: block; font-weight: 600; }
+.rb-table small { display: block; font-size: 12.5px; color: var(--ink-soft); }
+.rb-mark { flex: none; display: grid; place-items: center; width: 36px; height: 36px; border-radius: 9px; }
+.rb-mark-registry { color: var(--teal); background: var(--teal-wash); }
+.rb-mark-opd { color: #2f6db3; background: #e0ebf7; }
+.rb-mark-ipd { color: #8a5a12; background: #f8ecd6; }
+.rb-mark-charge { color: #7a4a9c; background: #eee4f5; }
+.rb-mark-other { color: var(--grey); background: #e9eeed; }
 .rb-cell { display: flex; flex-direction: column; gap: 2px; }
 .rb-cell-main { display: flex; align-items: center; gap: 8px; font-weight: 600; }
+.rb-cell-main svg { flex: none; }
 .rb-cell-match { color: var(--green); }
 .rb-cell-behind { color: var(--orange); }
 .rb-cell-mismatch, .rb-cell-error { color: var(--red); }

@@ -4,6 +4,7 @@ import { can } from "@/lib/auth/authorize";
 import { boardSummary, compareMatrix, pairTone, replicaKind, type Tone } from "@/lib/replica/board";
 import { StatCard } from "@/components/Board";
 import { DatabasePicture, ReplicaPicture, TablePicture } from "@/components/ComparePictures";
+import { TableName } from "@/components/TableMark";
 import { loadGdccStatuses, loadServerStatuses, loadTableComparisons, type ServerStatus, type TableComparison } from "@/lib/replica/server-status";
 import { describeCompareError, type TableState } from "@/lib/replica/table-compare";
 import type { ReplicaViewState } from "@/lib/replica/status";
@@ -143,7 +144,7 @@ const PAIR_TONE: Record<Tone, string> = {
 
 function Matrix({ comparisons }: { comparisons: TableComparison[] }) {
   const rows = compareMatrix(comparisons);
-  const cols = `minmax(140px, 1fr) 130px repeat(${comparisons.length}, minmax(170px, 1fr))`;
+  const cols = `minmax(230px, 1.2fr) 130px repeat(${comparisons.length}, minmax(170px, 1fr))`;
   return (
     <div className="table-wrap">
       <div className="rb-matrix" style={{ gridTemplateColumns: cols }} role="table" aria-label="เทียบตาราง master / replica">
@@ -173,7 +174,9 @@ function Matrix({ comparisons }: { comparisons: TableComparison[] }) {
           const masterRows = r.cells.find((c) => c?.result?.master.rows != null)?.result?.master.rows;
           return (
             <div className="rb-matrix-row" role="row" key={r.table} style={{ animationDelay: `${i * 60}ms` }}>
-              <strong role="cell">{r.table}</strong>
+              <span role="cell" className="rb-table">
+                <TableName name={r.table} />
+              </span>
               <span role="cell" className="rb-num">{n(masterRows)}</span>
               {r.cells.map((c, j) => (
                 <span role="cell" key={comparisons[j]?.pair.id ?? j}>
