@@ -237,6 +237,14 @@ def zip_is_complete(path):
 SERIES = re.compile(r"^(.*)_\d{14}\.zip$", re.IGNORECASE)
 
 
+def _backup_time(path):
+    """Sort key for stored backups: the backup's own timestamp, then the name. Names differ per server
+    ("..._192.168.1.252_hos_..." sorts before "..._192.168.1.254_11093_..."), so sorting by name alone
+    put an old file from the previous server after every new one."""
+    match = re.search(r"_(\d{14})\.zip$", path.name, re.IGNORECASE)
+    return (match.group(1) if match else "", path.name)
+
+
 def _series(name):
     """The part of a backup name before its timestamp: the server (and layout) that made it."""
     match = SERIES.match(name)
@@ -452,7 +460,7 @@ def _handle_requests(options, history, now):
             continue
         if now < not_before:
             continue
-        backups = sorted(p for p in options.store.iterdir() if BACKUP_NAME.match(p.name))
+        backups = sorted((p for p in options.store.iterdir() if BACKUP_NAME.match(p.name)), key=_backup_time)
         newest = backups[max(0, len(backups) - options.keep_min):] if options.keep_min > 0 else []
         target = options.store / name
         if target not in backups:
@@ -472,7 +480,7 @@ def _handle_requests(options, history, now):
 
 def _write_status(options, history, now, volume_usage):
     files = []
-    for path in sorted((p for p in options.store.iterdir() if BACKUP_NAME.match(p.name)), reverse=True):
+    for path in sorted((p for p in options.store.iterdir() if BACKUP_NAME.match(p.name)), key=_backup_time, reverse=True):
         info = path.stat()
         sidecar = options.store / (path.name + ".sha256")
         files.append({"name": path.name, "size_bytes": info.st_size, "modified_at": _iso(info.st_mtime),
@@ -559,7 +567,7 @@ def store(options, disk_used_percent=disk_used_percent, on_delete=None, now=None
         log("store.stored", file=entry.name, size_bytes=target.stat().st_size)
     if options.requests_dir and options.requests_dir.is_dir():
         _handle_requests(options, history, now)
-    backups = sorted(p for p in options.store.iterdir() if BACKUP_NAME.match(p.name))
+    backups = sorted((p for p in options.store.iterdir() if BACKUP_NAME.match(p.name)), key=_backup_time)
     while len(backups) > options.keep_min and disk_used_percent(options.store) > options.max_use_percent:
         oldest = backups.pop(0)
         _remove_backup(oldest)

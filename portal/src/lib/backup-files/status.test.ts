@@ -64,6 +64,17 @@ describe("evaluateFilesStatus", () => {
     expect(view.files[0]!.backupDate).toBe("2026-11-27");
   });
 
+  it("orders files by backup date, not by name, when the backup moved to another server", () => {
+    const files = [
+      { name: "MySQL_backup_192.168.1.254_11093_20261125000104.ZIP", size_bytes: 34 * GIB, modified_at: "2026-11-24T22:30:00Z", checksum: "verified" },
+      { name: "MySQL_backup_192.168.1.252_hos_20261127000100.ZIP", size_bytes: 36 * GIB, modified_at: "2026-11-26T20:40:00Z", checksum: "verified" },
+      { name: "MySQL_backup_192.168.1.254_11093_20261124000104.ZIP", size_bytes: 34 * GIB, modified_at: "2026-11-23T22:30:00Z", checksum: "verified" },
+    ];
+    const view = evaluateFilesStatus(parseFilesStatus(JSON.stringify(status({ files }))), now);
+    expect(view.files.map((f) => f.backupDate)).toEqual(["2026-11-27", "2026-11-25", "2026-11-24"]);
+    expect(view.files.map((f) => f.protected)).toEqual([true, true, false]);
+  });
+
   it("reports volume use against the GDCC expansion and pruning thresholds", () => {
     const at = (usedGib: number) =>
       evaluateFilesStatus(parseFilesStatus(JSON.stringify(status({ volume: { total_bytes: 100 * GIB, used_bytes: usedGib * GIB, free_bytes: (100 - usedGib) * GIB } }))), now).volume!;
