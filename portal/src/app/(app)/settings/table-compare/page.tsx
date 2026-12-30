@@ -2,6 +2,7 @@ import { formatBangkok } from "@/lib/format";
 import { tableKey } from "@/lib/replica/table-compare";
 import { getServices } from "@/lib/server/context";
 import { requirePageSession } from "@/lib/server/session";
+import { PairOrder } from "./PairOrder";
 import { AddPairForm, PairControls } from "./TableCompareForms";
 
 export const dynamic = "force-dynamic";
@@ -27,47 +28,53 @@ export default async function TableComparePage() {
         <div className="notice warn">ยังไม่ได้ตั้งค่า SETTINGS_ENCRYPTION_KEY บนเซิร์ฟเวอร์ จึงยังเพิ่มคู่เทียบไม่ได้</div>
       )}
 
-      {pairs.map((p) => (
-        <div key={p.id} className="card" style={{ display: "grid", gap: 12 }}>
-          <div className="row" style={{ justifyContent: "space-between" }}>
-            <h2 style={{ margin: 0 }}>{p.name}</h2>
+      <PairOrder
+        csrf={session.csrfToken}
+        items={pairs.map((p) => ({
+          id: p.id,
+          name: p.name,
+          status: (
             <span className={`pill ${p.enabled ? "ok" : "off"}`}>{p.enabled ? "กำลังเทียบ" : "หยุดเทียบ"}</span>
-          </div>
-          <dl className="kv">
-            <dt>Master</dt>
-            <dd>
-              {p.masterHost}:{p.masterPort} ({p.masterUser})
-            </dd>
-            <dt>Replica</dt>
-            <dd>
-              {p.replicaHost}:{p.replicaPort} ({p.replicaUser})
-            </dd>
-            <dt>ตาราง</dt>
-            <dd>{p.tables.map(tableKey).join(", ")}</dd>
-            <dt>รอบ</dt>
-            <dd>ทุก {p.intervalMinutes} นาที</dd>
-            <dt>เทียบล่าสุด</dt>
-            <dd>{formatBangkok(p.lastRunAt)}</dd>
-          </dl>
-          <PairControls
-            csrf={session.csrfToken}
-            disabled={!tableCompare.encryptionReady}
-            values={{
-              id: p.id,
-              name: p.name,
-              masterHost: p.masterHost,
-              masterPort: p.masterPort,
-              masterUser: p.masterUser,
-              replicaHost: p.replicaHost,
-              replicaPort: p.replicaPort,
-              replicaUser: p.replicaUser,
-              tables: p.tables.map(tableKey).join("\n"),
-              intervalMinutes: p.intervalMinutes,
-              enabled: p.enabled,
-            }}
-          />
-        </div>
-      ))}
+          ),
+          body: (
+            <>
+              <dl className="kv">
+                <dt>Master</dt>
+                <dd>
+                  {p.masterHost}:{p.masterPort} ({p.masterUser})
+                </dd>
+                <dt>Replica</dt>
+                <dd>
+                  {p.replicaHost}:{p.replicaPort} ({p.replicaUser})
+                </dd>
+                <dt>ตาราง</dt>
+                <dd>{p.tables.map(tableKey).join(", ")}</dd>
+                <dt>รอบ</dt>
+                <dd>ทุก {p.intervalMinutes} นาที</dd>
+                <dt>เทียบล่าสุด</dt>
+                <dd>{formatBangkok(p.lastRunAt)}</dd>
+              </dl>
+              <PairControls
+                csrf={session.csrfToken}
+                disabled={!tableCompare.encryptionReady}
+                values={{
+                  id: p.id,
+                  name: p.name,
+                  masterHost: p.masterHost,
+                  masterPort: p.masterPort,
+                  masterUser: p.masterUser,
+                  replicaHost: p.replicaHost,
+                  replicaPort: p.replicaPort,
+                  replicaUser: p.replicaUser,
+                  tables: p.tables.map(tableKey).join("\n"),
+                  intervalMinutes: p.intervalMinutes,
+                  enabled: p.enabled,
+                }}
+              />
+            </>
+          ),
+        }))}
+      />
 
       <div className="card" style={{ display: "grid", gap: 12 }}>
         <h2 style={{ margin: 0 }}>เพิ่มคู่เทียบ</h2>

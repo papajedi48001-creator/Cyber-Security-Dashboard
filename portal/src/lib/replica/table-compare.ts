@@ -8,6 +8,7 @@ import { randomUUID } from "node:crypto";
 import type { AuditLog } from "../audit";
 import { requirePermission, type Principal } from "../auth/authorize";
 import type { SecretBox } from "../settings/secrets";
+import { applySavedOrder } from "../ui/board-order";
 
 export const MAX_TABLES = 50;
 export const STATEMENT_SECONDS = 60;
@@ -106,6 +107,8 @@ export interface TableComparePairRecord {
   intervalMinutes: number;
   enabled: boolean;
   lastRunAt: Date | null;
+  /** Place among the pairs, set by an administrator; ties fall back to the time added. */
+  sortOrder: number;
   createdAt: Date;
   updatedAt: Date;
   updatedBy: string;
@@ -114,7 +117,9 @@ export interface TableComparePairRecord {
 export interface TableCompareStore {
   list(): Promise<TableComparePairRecord[]>;
   get(id: string): Promise<TableComparePairRecord | null>;
+  /** Saves everything except the place of a pair that already exists; only setOrder moves pairs. */
   put(record: TableComparePairRecord): Promise<void>;
+  setOrder(ids: string[]): Promise<void>;
 }
 
 export interface TableCompareInput {
@@ -239,6 +244,7 @@ export function createTableCompareSettings(deps: {
         replicaSecretEnc: box.encrypt(input.replicaSecret),
         enabled: true,
         lastRunAt: null,
+        sortOrder: Math.max(0, ...(await deps.store.list()).map((p) => p.sortOrder)) + 1,
         createdAt: now,
         updatedAt: now,
         updatedBy: actor.id,
@@ -273,6 +279,24 @@ export function createTableCompareSettings(deps: {
         updatedBy: actor.id,
       });
       await deps.audit.append({ actor: actorOf(actor), action: "table_compare.changed", target: { type: "TableComparePair", id }, metadata: { changed }, correlationId });
+    },
+
+    /** Sets the order used in settings and on the MariaDB Replica page. Pairs not named keep their order, after the named ones. */
+    async reorder(actor: Principal & { username: string }, ids: string[], correlationId: string) {
+      requirePermission(actor, "config.manage");
+      const pairs = await deps.store.list();
+      const current = pairs.map((p) => p.id);
+      const next = applySavedOrder(current, ids);
+      if (next.every((id, i) => id === current[i])) return;
+      await deps.store.setOrder(next);
+      const names = new Map(pairs.map((p) => [p.id, p.name]));
+      await deps.audit.append({
+        actor: actorOf(actor),
+        action: "table_compare.reordered",
+        target: { type: "TableComparePair", id: next[0]! },
+        metadata: { order: next.map((id) => names.get(id)!) },
+        correlationId,
+      });
     },
 
     async setEnabled(actor: Principal & { username: string }, id: string, enabled: boolean, correlationId: string) {
@@ -315,13 +339,19 @@ export type TableCompareSettings = ReturnType<typeof createTableCompareSettings>
 export class InMemoryTableCompareStore implements TableCompareStore {
   readonly rows = new Map<string, TableComparePairRecord>();
   async list() {
-    return [...this.rows.values()].sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime() || a.id.localeCompare(b.id));
+    return [...this.rows.values()].sort((a, b) => a.sortOrder - b.sortOrder || a.createdAt.getTime() - b.createdAt.getTime() || a.id.localeCompare(b.id));
   }
   async get(id: string) {
     return this.rows.get(id) ?? null;
   }
   async put(record: TableComparePairRecord) {
-    this.rows.set(record.id, { ...record });
+    this.rows.set(record.id, { ...record, sortOrder: this.rows.get(record.id)?.sortOrder ?? record.sortOrder });
+  }
+  async setOrder(ids: string[]) {
+    ids.forEach((id, i) => {
+      const row = this.rows.get(id);
+      if (row) this.rows.set(id, { ...row, sortOrder: i + 1 });
+    });
   }
 }
 

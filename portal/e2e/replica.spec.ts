@@ -1,3 +1,4 @@
+import { PrismaClient } from "@prisma/client";
 import { expect, test } from "@playwright/test";
 import { E2E_ENV, storageFile } from "./env";
 
@@ -65,4 +66,84 @@ test("the MariaDB Replica page compares master and replica from the reports", as
   await expect(pair.getByRole("row").filter({ hasText: "hos_extra" })).toContainText("ไม่ได้ทำสำเนา");
   await expect(pair.getByRole("row").filter({ has: page.getByRole("cell", { name: "hos", exact: true }) })).toContainText("ตรงกัน");
   await page.screenshot({ path: "test-results/replica-page.png", fullPage: true });
+});
+
+// Synthetic pairs and counts; the secrets are never opened because the worker does not run here.
+test("the comparison head pictures each replica with an honest light, and follows the order dragged in settings", async ({ browser }) => {
+  const prisma = new PrismaClient({ datasources: { db: { url: E2E_ENV.DATABASE_URL } } });
+  const at = new Date();
+  const old = new Date(at.getTime() - 24 * 3600_000);
+  const side = { masterHost: "192.0.2.1", masterPort: 3306, masterUser: "u", masterSecretEnc: "-", replicaPort: 3306, replicaUser: "u", replicaSecretEnc: "-" };
+  const pairs = [
+    { id: "e2e-pair-1", name: "E2E >> Replica1", replicaHost: "10.0.0.2", checkedAt: at, error: null },
+    { id: "e2e-pair-2", name: "E2E >> GDCC Replica", replicaHost: "host.docker.internal", checkedAt: old, error: null },
+    { id: "e2e-pair-3", name: "E2E >> Replica2", replicaHost: "10.0.0.3", checkedAt: at, error: "max_statement_time exceeded" },
+  ];
+  const ids = pairs.map((p) => p.id);
+  const clear = async () => {
+    await prisma.tableCompareResult.deleteMany({ where: { pairId: { in: ids } } });
+    await prisma.tableComparePair.deleteMany({ where: { id: { in: ids } } });
+  };
+  try {
+    await clear();
+    for (const [i, { checkedAt, error, ...p }] of pairs.entries()) {
+      const createdAt = new Date(at.getTime() + i);
+      await prisma.tableComparePair.create({
+        data: { ...side, ...p, tables: "hos.a\nhos.b", intervalMinutes: 60, enabled: true, lastRunAt: checkedAt, createdAt, updatedAt: createdAt, updatedBy: "e2e" },
+      });
+      for (const tableName of ["hos.a", "hos.b"]) {
+        const failed = tableName === "hos.b" ? error : null;
+        await prisma.tableCompareResult.create({ data: { pairId: p.id, tableName, masterRows: 1000, replicaRows: failed ? null : 1000, replicaError: failed, checkedAt } });
+      }
+    }
+    const page = await (await browser.newContext({ storageState: storageFile("admin") })).newPage();
+    await page.goto("/replica");
+    const head = (name: string) => page.getByRole("columnheader").filter({ hasText: name });
+    await expect(head("Replica1")).toHaveAttribute("title", "ตรงกันทุกตาราง");
+    await expect(head("GDCC")).toHaveAttribute("title", /ไม่ทราบ/);
+    await expect(head("Replica2")).toHaveAttribute("title", /อ่านไม่ได้/);
+    await expect(page.getByRole("columnheader").locator("svg")).toHaveCount(5);
+    await page.getByRole("region", { name: "เทียบตาราง master / replica" }).screenshot({ path: "test-results/compare-head.png" });
+
+    // Drag the last pair above the first; the order is saved on the server and used on the module page.
+    const headNames = async () => (await page.getByRole("columnheader").allInnerTexts()).filter((t) => t.includes("E2E >>")).map((t) => t.split("\n")[0]);
+    const cards = page.locator(".pair-card h2").filter({ hasText: "E2E >>" });
+    const handle = (name: string) => page.getByRole("button", { name: `จัดลำดับ E2E >> ${name}` });
+    await page.goto("/settings/table-compare");
+    await handle("Replica2").scrollIntoViewIfNeeded();
+    const from = (await handle("Replica2").boundingBox())!;
+    await page.mouse.move(from.x + 10, from.y + 10);
+    await page.mouse.down();
+    // Record how the page scrolls during the drag; it must only go up, never jump when two cards swap.
+    await page.evaluate(() => {
+      const w = window as unknown as { scrolls: number[] };
+      w.scrolls = [window.scrollY];
+      window.addEventListener("scroll", () => w.scrolls.push(window.scrollY));
+    });
+    // Hold near the top edge: the page scrolls by itself until the card passes the first pair.
+    await page.mouse.move(from.x + 12, 40, { steps: 5 });
+    await expect(async () => {
+      const box = async (card: string) => (await page.locator(card).filter({ hasText: "E2E >>" }).first().boundingBox())!.y;
+      const dragged = (await page.locator(".pair-card.dragging").boundingBox())!.y;
+      expect(dragged).toBeLessThan(await box(".pair-card:not(.dragging)"));
+    }).toPass({ timeout: 5000 });
+    const scrolls = await page.evaluate(() => (window as unknown as { scrolls: number[] }).scrolls);
+    expect(scrolls.filter((y, i) => i > 0 && y > scrolls[i - 1]! + 1)).toEqual([]);
+    await page.screenshot({ path: "test-results/pair-dragging.png" });
+    await page.mouse.up();
+    await expect(page.getByText("บันทึกลำดับแล้ว")).toBeVisible();
+    await expect(cards).toHaveText(["E2E >> Replica2", "E2E >> Replica1", "E2E >> GDCC Replica"]);
+    await page.goto("/replica");
+    expect(await headNames()).toEqual(["E2E >> Replica2", "E2E >> Replica1", "E2E >> GDCC Replica"]);
+
+    // The same with the keyboard.
+    await page.goto("/settings/table-compare");
+    await handle("GDCC Replica").press("ArrowUp");
+    await expect(page.getByText("บันทึกลำดับแล้ว")).toBeVisible();
+    await page.reload();
+    await expect(cards).toHaveText(["E2E >> Replica2", "E2E >> GDCC Replica", "E2E >> Replica1"]);
+  } finally {
+    await clear();
+    await prisma.$disconnect();
+  }
 });

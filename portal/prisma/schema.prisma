@@ -470,6 +470,7 @@ model TableComparePair {
   intervalMinutes  Int
   enabled          Boolean
   lastRunAt        DateTime?
+  sortOrder        Int       @default(0)
   createdAt        DateTime
   updatedAt        DateTime
   updatedBy        String    @db.VarChar(64)

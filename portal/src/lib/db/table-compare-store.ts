@@ -5,7 +5,7 @@ export class PrismaTableCompareStore implements TableCompareStore {
   constructor(private readonly db: PrismaClient) {}
 
   list(): Promise<TableComparePairRecord[]> {
-    return this.db.tableComparePair.findMany({ orderBy: [{ createdAt: "asc" }, { id: "asc" }] });
+    return this.db.tableComparePair.findMany({ orderBy: [{ sortOrder: "asc" }, { createdAt: "asc" }, { id: "asc" }] });
   }
 
   get(id: string): Promise<TableComparePairRecord | null> {
@@ -13,7 +13,11 @@ export class PrismaTableCompareStore implements TableCompareStore {
   }
 
   async put(record: TableComparePairRecord) {
-    await this.db.tableComparePair.upsert({ where: { id: record.id }, update: record, create: record });
+    await this.db.tableComparePair.upsert({ where: { id: record.id }, update: { ...record, sortOrder: undefined }, create: record });
+  }
+
+  async setOrder(ids: string[]) {
+    await this.db.$transaction(ids.map((id, i) => this.db.tableComparePair.updateMany({ where: { id }, data: { sortOrder: i + 1 } })));
   }
 }
 

@@ -7,7 +7,7 @@ The hospital asked (2026-12-07) for the dashboard to compare tables between a ma
 
 ## Decision
 
-- System Settings gets a "เทียบตาราง" page (`config.manage` only). An administrator adds a comparison pair: a name, the master and the replica (host, port, account, password each), up to 50 tables as `database.table`, and an interval of 15 to 1440 minutes. Pairs can be edited and stopped; there is no delete.
+- System Settings gets a "เทียบตาราง" page (`config.manage` only). An administrator adds a comparison pair: a name, the master and the replica (host, port, account, password each), up to 50 tables as `database.table`, and an interval of 15 to 1440 minutes. Pairs can be edited, stopped and dragged into order; there is no delete. The order is stored with the pairs, applies to everyone, and sets the column order on the MariaDB Replica page.
 - Every minute the worker looks for pairs whose interval has passed. For each table it reads the master's auto-increment primary key column (integer types only) from `information_schema`, then runs `SELECT COUNT(*)` and `MAX(key)` on both sides at the same time. Each connection sets `max_statement_time = 60`, so a slow count is stopped by the server. A pair is marked as run before it starts, so a failure waits a full interval instead of retrying.
 - Table and column names must be plain identifiers (`[A-Za-z0-9_$]`) and are quoted; nothing else from the form reaches SQL.
 - Only numbers are stored (`TableCompareResult`): row counts, the largest auto-increment key and short error text with URLs and credentials removed. A key that is not an auto-increment integer, such as a patient number, is never read.
