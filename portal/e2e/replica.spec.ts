@@ -89,10 +89,10 @@ test("the comparison head pictures each replica with an honest light, and follow
     for (const [i, { checkedAt, error, ...p }] of pairs.entries()) {
       const createdAt = new Date(at.getTime() + i);
       await prisma.tableComparePair.create({
-        data: { ...side, ...p, tables: "hos.a\nhos.b", intervalMinutes: 60, enabled: true, lastRunAt: checkedAt, createdAt, updatedAt: createdAt, updatedBy: "e2e" },
+        data: { ...side, ...p, tables: "hos.a\nhos.ipt", intervalMinutes: 60, enabled: true, lastRunAt: checkedAt, createdAt, updatedAt: createdAt, updatedBy: "e2e" },
       });
-      for (const tableName of ["hos.a", "hos.b"]) {
-        const failed = tableName === "hos.b" ? error : null;
+      for (const tableName of ["hos.a", "hos.ipt"]) {
+        const failed = tableName === "hos.ipt" ? error : null;
         await prisma.tableCompareResult.create({ data: { pairId: p.id, tableName, masterRows: 1000, replicaRows: failed ? null : 1000, replicaError: failed, checkedAt } });
       }
     }
@@ -103,6 +103,19 @@ test("the comparison head pictures each replica with an honest light, and follow
     await expect(head("GDCC")).toHaveAttribute("title", /ไม่ทราบ/);
     await expect(head("Replica2")).toHaveAttribute("title", /อ่านไม่ได้/);
     await expect(page.getByRole("columnheader").locator("svg")).toHaveCount(5);
+    await expect(page.getByRole("cell", { name: "hos.ipt ผู้ป่วยใน (IPD)" })).toBeVisible();
+    await expect(page.getByRole("cell", { name: "hos.a", exact: true })).toBeVisible();
+    // Every picture stands over its own column: names to the left, numbers to the right, results in the middle.
+    const edges = (sel: string) =>
+      page.locator(sel).evaluateAll((els) => els.map((e) => e.getBoundingClientRect()).map((r) => ({ left: r.left, right: r.right, mid: (r.left + r.right) / 2 })));
+    const pictures = await edges(".rb-matrix-head svg");
+    const nameText = (await edges(".rb-matrix-row:nth-child(2) > .rb-table"))[0]!;
+    const numberText = (await edges(".rb-matrix-row:nth-child(2) > .rb-num"))[0]!;
+    expect(Math.abs(pictures[0]!.left + 9 - (nameText.left + 18))).toBeLessThan(2);
+    expect(Math.abs(pictures[1]!.right - 13 - (numberText.right - 12))).toBeLessThan(2);
+    const results = await edges(".rb-matrix-row:nth-child(2) .rb-cell-main");
+    expect(results).toHaveLength(3);
+    results.forEach((r, i) => expect(Math.abs(r.mid - pictures[i + 2]!.mid)).toBeLessThan(2));
     await page.getByRole("region", { name: "เทียบตาราง master / replica" }).screenshot({ path: "test-results/compare-head.png" });
 
     // Drag the last pair above the first; the order is saved on the server and used on the module page.
